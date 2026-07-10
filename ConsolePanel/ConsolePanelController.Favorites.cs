@@ -37,9 +37,7 @@ internal sealed partial class ConsolePanelController
             _selectedOwner = AllOwner;
         }
 
-        RefreshCommandRows();
-        RefreshCategoryRows();
-        RefreshFavoriteProfileButtons();
+        RefreshSelectionViews();
     }
 
     internal void OnFavoriteConfigChanged()

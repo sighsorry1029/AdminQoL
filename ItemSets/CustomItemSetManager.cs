@@ -33,9 +33,10 @@ internal static partial class CustomItemSetManager
     private static string _epicLootFilePath = "";
     private static string _jewelcraftingFilePath = "";
     private static ItemSets? _snapshotSource;
-    private static List<ItemSets.ItemSet>? _originalSets;
-    private static List<ItemSets.ItemSet> _appliedItemSets = new();
-    private static List<(ItemSets.ItemSet Set, int Index)> _replacedItemSets = new();
+    // Kept for example YAML generation; reload restore uses the applied/replaced tracking below.
+    private static List<ItemSets.ItemSet>? _itemSetSnapshot;
+    private static List<ItemSets.ItemSet> _appliedYamlSets = new();
+    private static List<(ItemSets.ItemSet Set, int Index)> _replacedYamlSets = new();
     private static List<string> _loadedSetNames = new();
     private static Dictionary<string, List<ItemSetItemModifier>> _itemModifiersBySetName = new(StringComparer.OrdinalIgnoreCase);
 
@@ -127,8 +128,8 @@ internal static partial class CustomItemSetManager
                 }
             }
 
-            _appliedItemSets = appliedItemSets;
-            _replacedItemSets = replacedItemSets;
+            _appliedYamlSets = appliedItemSets;
+            _replacedYamlSets = replacedItemSets;
             _loadedSetNames = loadedNames;
             _itemModifiersBySetName = modifiersBySetName;
             AdminQoLPlugin.Log.LogInfo($"Loaded {_loadedSetNames.Count} YAML itemsets.");
@@ -137,27 +138,27 @@ internal static partial class CustomItemSetManager
 
     private static void EnsureSnapshot(ItemSets itemSets)
     {
-        if (_originalSets != null && ReferenceEquals(_snapshotSource, itemSets))
+        if (_itemSetSnapshot != null && ReferenceEquals(_snapshotSource, itemSets))
         {
             return;
         }
 
         _snapshotSource = itemSets;
-        _originalSets = itemSets.m_sets.ToList();
-        _appliedItemSets = new List<ItemSets.ItemSet>();
-        _replacedItemSets = new List<(ItemSets.ItemSet Set, int Index)>();
+        _itemSetSnapshot = itemSets.m_sets.ToList();
+        _appliedYamlSets = new List<ItemSets.ItemSet>();
+        _replacedYamlSets = new List<(ItemSets.ItemSet Set, int Index)>();
         _loadedSetNames = new List<string>();
         _itemModifiersBySetName = new Dictionary<string, List<ItemSetItemModifier>>(StringComparer.OrdinalIgnoreCase);
     }
 
     private static void RestorePreviousApplication(ItemSets itemSets)
     {
-        if (_appliedItemSets.Count > 0)
+        if (_appliedYamlSets.Count > 0)
         {
-            itemSets.m_sets.RemoveAll(set => _appliedItemSets.Any(appliedSet => ReferenceEquals(appliedSet, set)));
+            itemSets.m_sets.RemoveAll(set => _appliedYamlSets.Any(appliedSet => ReferenceEquals(appliedSet, set)));
         }
 
-        foreach ((ItemSets.ItemSet Set, int Index) replacedSet in _replacedItemSets.OrderBy(entry => entry.Index))
+        foreach ((ItemSets.ItemSet Set, int Index) replacedSet in _replacedYamlSets.OrderBy(entry => entry.Index))
         {
             if (replacedSet.Set != null && !itemSets.m_sets.Any(set => ReferenceEquals(set, replacedSet.Set)))
             {
@@ -166,8 +167,8 @@ internal static partial class CustomItemSetManager
             }
         }
 
-        _appliedItemSets = new List<ItemSets.ItemSet>();
-        _replacedItemSets = new List<(ItemSets.ItemSet Set, int Index)>();
+        _appliedYamlSets = new List<ItemSets.ItemSet>();
+        _replacedYamlSets = new List<(ItemSets.ItemSet Set, int Index)>();
     }
 
     private static bool IsNamedSet(ItemSets.ItemSet? itemSet, string name)

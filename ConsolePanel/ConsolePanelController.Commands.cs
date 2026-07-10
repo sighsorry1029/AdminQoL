@@ -36,6 +36,11 @@ internal sealed partial class ConsolePanelController
         _lastOwnershipVersion = ConsoleCommandOwnership.Version;
         _lastCommandCount = commandCount;
         RebuildCommandModel();
+        RefreshSelectionViews();
+    }
+
+    private void RefreshSelectionViews()
+    {
         RefreshFavoriteProfileButtons();
         RefreshCategoryRows();
         RefreshCommandRows();
@@ -112,9 +117,7 @@ internal sealed partial class ConsolePanelController
                 _selectedOwner = string.Equals(_selectedOwner, capturedOwner, StringComparison.OrdinalIgnoreCase)
                     ? AllOwner
                     : capturedOwner;
-                RefreshCommandRows();
-                RefreshCategoryRows();
-                RefreshFavoriteProfileButtons();
+                RefreshSelectionViews();
             });
             ApplySelectedButtonColor(button, string.Equals(owner, _selectedOwner, StringComparison.OrdinalIgnoreCase));
         }
@@ -145,9 +148,7 @@ internal sealed partial class ConsolePanelController
                 _selectedOwner = string.Equals(_selectedOwner, favoriteOwner, StringComparison.OrdinalIgnoreCase)
                     ? AllOwner
                     : favoriteOwner;
-                RefreshCommandRows();
-                RefreshCategoryRows();
-                RefreshFavoriteProfileButtons();
+                RefreshSelectionViews();
             });
             ApplySelectedButtonColor(button, string.Equals(_selectedOwner, FavoriteOwner(i), StringComparison.OrdinalIgnoreCase));
         }

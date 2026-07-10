@@ -26,7 +26,7 @@ internal static class AdminQoLConfigSections
 public class AdminQoLPlugin : BaseUnityPlugin
 {
     internal const string ModName = "AdminQoL";
-    internal const string ModVersion = "1.0.5";
+    internal const string ModVersion = "1.0.6";
     internal const string Author = "sighsorry";
     internal const string ModGUID = $"{Author}.{ModName}";
 
@@ -205,23 +205,17 @@ public class AdminQoLPlugin : BaseUnityPlugin
 
     internal static bool ShouldIgnoreCraftingStationRoofRequirement(Player player)
     {
-        return _ignoreCraftingStationRoofRequirement.Value
-               && IsLocalPlayer(player)
-               && HasCachedServerAdminAccessForAdminOnlyFeature();
+        return IsAdminOnlyFeatureEnabled(_ignoreCraftingStationRoofRequirement, player);
     }
 
     internal static bool ShouldPreventDurabilityLossFromDamage(Player player)
     {
-        return _preventDurabilityLossFromDamage.Value
-               && IsLocalPlayer(player)
-               && HasCachedServerAdminAccessForAdminOnlyFeature();
+        return IsAdminOnlyFeatureEnabled(_preventDurabilityLossFromDamage, player);
     }
 
     internal static bool ShouldPreventDurabilityLossFromUse(Humanoid humanoid)
     {
-        return _preventDurabilityLossFromUse.Value
-               && IsLocalPlayer(humanoid)
-               && HasCachedServerAdminAccessForAdminOnlyFeature();
+        return IsAdminOnlyFeatureEnabled(_preventDurabilityLossFromUse, humanoid);
     }
 
     internal static ItemDurabilitySnapshot CaptureDurabilityForUse(Humanoid humanoid, ItemDrop.ItemData item)
@@ -275,6 +269,13 @@ public class AdminQoLPlugin : BaseUnityPlugin
     private static bool IsLocalPlayer(Humanoid humanoid)
     {
         return humanoid is Player player && player == Player.m_localPlayer;
+    }
+
+    private static bool IsAdminOnlyFeatureEnabled(ConfigEntry<bool> config, Humanoid humanoid)
+    {
+        return config.Value
+               && IsLocalPlayer(humanoid)
+               && HasCachedServerAdminAccessForAdminOnlyFeature();
     }
 
     internal static string GetAdminAccessDeniedMessage()

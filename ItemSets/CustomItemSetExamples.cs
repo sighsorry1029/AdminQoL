@@ -20,7 +20,7 @@ internal static partial class CustomItemSetManager
         }
 
         Directory.CreateDirectory(Path.GetDirectoryName(_filePath)!);
-        List<ItemSets.ItemSet> vanillaSets = _originalSets ?? new List<ItemSets.ItemSet>();
+        List<ItemSets.ItemSet> vanillaSets = _itemSetSnapshot ?? new List<ItemSets.ItemSet>();
         YamlItemSetFile file = new()
         {
             ItemSets = vanillaSets
@@ -173,7 +173,7 @@ internal static partial class CustomItemSetManager
 
     private static IEnumerable<ItemSets.ItemSet> GetVanillaExampleSources()
     {
-        return (_originalSets ?? new List<ItemSets.ItemSet>())
+        return (_itemSetSnapshot ?? new List<ItemSets.ItemSet>())
             .Where(set => set != null && !string.IsNullOrWhiteSpace(set.m_name) && set.m_items.Any(item => item?.m_item != null))
             .OrderBy(set => ExampleSetSortWeight(set.m_name))
             .ThenBy(set => set.m_name, StringComparer.OrdinalIgnoreCase);
