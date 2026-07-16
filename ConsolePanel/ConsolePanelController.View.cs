@@ -1,20 +1,8 @@
 using System;
-using System.Collections;
-using System.Collections.Generic;
-using System.Diagnostics;
-using System.IO;
-using System.Linq;
-using System.Reflection;
-using BepInEx;
-using BepInEx.Bootstrap;
-using BepInEx.Configuration;
-using HarmonyLib;
 using TMPro;
 using UnityEngine;
-using UnityEngine.U2D;
 using UnityEngine.EventSystems;
 using UnityEngine.UI;
-using Object = UnityEngine.Object;
 
 namespace ConsolePanel;
 internal sealed partial class ConsolePanelController
@@ -186,7 +174,7 @@ internal sealed partial class ConsolePanelController
     {
         Button button = CreateButton(parent, text, onClick);
         LayoutElement layout = button.gameObject.AddComponent<LayoutElement>();
-        float width = GetFavoriteActionButtonWidth();
+        float width = ConsolePanelLayout.FavoriteActionButtonWidth;
         layout.minWidth = width;
         layout.preferredWidth = width;
         layout.flexibleWidth = 0f;

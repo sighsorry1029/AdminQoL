@@ -1,5 +1,4 @@
 using System;
-using System.Collections;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
@@ -8,11 +7,10 @@ using System.Reflection;
 using BepInEx;
 using BepInEx.Configuration;
 using BepInEx.Logging;
+using AdminQoL.LightweightXRay;
 using ConsolePanel;
 using HarmonyLib;
 using UnityEngine;
-using YamlDotNet.Serialization;
-using YamlDotNet.Serialization.NamingConventions;
 
 namespace AdminQoL;
 
@@ -20,13 +18,14 @@ internal static class AdminQoLConfigSections
 {
     internal const string General = "1 - General";
     internal const string GameplayQoL = "2 - Gameplay QoL";
+    internal const string PrefabProfiling = "5 - Prefab Profiling";
 }
 
 [BepInPlugin(ModGUID, ModName, ModVersion)]
 public class AdminQoLPlugin : BaseUnityPlugin
 {
     internal const string ModName = "AdminQoL";
-    internal const string ModVersion = "1.0.6";
+    internal const string ModVersion = "1.0.7";
     internal const string Author = "sighsorry";
     internal const string ModGUID = $"{Author}.{ModName}";
 
@@ -68,24 +67,30 @@ public class AdminQoLPlugin : BaseUnityPlugin
     {
         bool saveOnSet = Config.SaveOnConfigSet;
         Config.SaveOnConfigSet = false;
+        try
+        {
+            _requireServerAdmin = Config.Bind(AdminQoLConfigSections.General, "Require Server Admin", true, "Require the local player to be host or listed in the server admin list before AdminQoL commands run.");
+            _loadYamlItemSets = Config.Bind(AdminQoLConfigSections.General, "Load YAML Item Sets", true, "Load AdminQoL.ItemSets.yml and inject those sets into Valheim's vanilla itemset command.");
+            _suppressUnlockNotifications = Config.Bind(AdminQoLConfigSections.GameplayQoL, "Suppress Unlock Notifications", true, "Suppress the top-left unlock popup queue used for new recipes, items, pieces, stations, materials, and trophies.");
+            _logSuppressedUnlocks = Config.Bind(AdminQoLConfigSections.GameplayQoL, "Log Suppressed Unlocks", true, "When unlock popups are suppressed, keep the unlock text in the MessageHud log.");
+            _removeSkillLevelUpEffects = Config.Bind(AdminQoLConfigSections.GameplayQoL, "Remove Skill Level Up Effects", true, "Remove the VFX/SFX played when a skill gains a level.");
+            _removeSkillLevelUpAlarm = Config.Bind(AdminQoLConfigSections.GameplayQoL, "Remove Skill Level Up Alarm", true, "Remove the top-left or center message when a skill gains a level.");
+            _removeEquipDelay = Config.Bind(AdminQoLConfigSections.GameplayQoL, "Remove Equip Delay", true, "Equip and unequip items immediately instead of using Valheim's timed equip action.");
+            _ignoreCraftingStationRoofRequirement = Config.Bind(AdminQoLConfigSections.GameplayQoL, "Ignore Crafting Station Roof Requirement", true, "Admin-only. Ignore roof and exposure checks when using crafting stations. Fire requirements still apply.");
+            _preventDurabilityLossFromDamage = Config.Bind(AdminQoLConfigSections.GameplayQoL, "Prevent Durability Loss From Damage", true, "Admin-only. Prevent equipped armor durability loss caused by taking damage.");
+            _preventDurabilityLossFromUse = Config.Bind(AdminQoLConfigSections.GameplayQoL, "Prevent Durability Loss From Use", true, "Admin-only. Prevent equipped item durability loss caused by attacking, blocking, building, repairing, or passive use drain.");
+            ConsolePanelModule.Initialize(gameObject, Config);
+            LightweightXRayModule.Initialize(Config);
 
-        _requireServerAdmin = Config.Bind(AdminQoLConfigSections.General, "Require Server Admin", true, "Require the local player to be host or listed in the server admin list before AdminQoL commands run.");
-        _loadYamlItemSets = Config.Bind(AdminQoLConfigSections.General, "Load YAML Item Sets", true, "Load AdminQoL.ItemSets.yml and inject those sets into Valheim's vanilla itemset command.");
-        _suppressUnlockNotifications = Config.Bind(AdminQoLConfigSections.GameplayQoL, "Suppress Unlock Notifications", true, "Suppress the top-left unlock popup queue used for new recipes, items, pieces, stations, materials, and trophies.");
-        _logSuppressedUnlocks = Config.Bind(AdminQoLConfigSections.GameplayQoL, "Log Suppressed Unlocks", true, "When unlock popups are suppressed, keep the unlock text in the MessageHud log.");
-        _removeSkillLevelUpEffects = Config.Bind(AdminQoLConfigSections.GameplayQoL, "Remove Skill Level Up Effects", true, "Remove the VFX/SFX played when a skill gains a level.");
-        _removeSkillLevelUpAlarm = Config.Bind(AdminQoLConfigSections.GameplayQoL, "Remove Skill Level Up Alarm", true, "Remove the top-left or center message when a skill gains a level.");
-        _removeEquipDelay = Config.Bind(AdminQoLConfigSections.GameplayQoL, "Remove Equip Delay", true, "Equip and unequip items immediately instead of using Valheim's timed equip action.");
-        _ignoreCraftingStationRoofRequirement = Config.Bind(AdminQoLConfigSections.GameplayQoL, "Ignore Crafting Station Roof Requirement", true, "Admin-only. Ignore roof and exposure checks when using crafting stations. Fire requirements still apply.");
-        _preventDurabilityLossFromDamage = Config.Bind(AdminQoLConfigSections.GameplayQoL, "Prevent Durability Loss From Damage", true, "Admin-only. Prevent equipped armor durability loss caused by taking damage.");
-        _preventDurabilityLossFromUse = Config.Bind(AdminQoLConfigSections.GameplayQoL, "Prevent Durability Loss From Use", true, "Admin-only. Prevent equipped item durability loss caused by attacking, blocking, building, repairing, or passive use drain.");
-        ConsolePanelModule.Initialize(gameObject, Config);
+            CustomItemSetManager.Initialize(Paths.ConfigPath);
 
-        CustomItemSetManager.Initialize(Paths.ConfigPath);
-
-        Harmony.PatchAll(Assembly.GetExecutingAssembly());
-        Config.Save();
-        Config.SaveOnConfigSet = saveOnSet;
+            Harmony.PatchAll(Assembly.GetExecutingAssembly());
+            Config.Save();
+        }
+        finally
+        {
+            Config.SaveOnConfigSet = saveOnSet;
+        }
 
         SetupConfigWatcher();
         SetupItemSetWatcher();
@@ -93,6 +98,7 @@ public class AdminQoLPlugin : BaseUnityPlugin
 
     private void OnDestroy()
     {
+        LightweightXRayModule.Shutdown();
         ConsolePanelModule.Shutdown();
         _configWatcher?.Dispose();
         _itemSetWatcher?.Dispose();
@@ -104,10 +110,17 @@ public class AdminQoLPlugin : BaseUnityPlugin
 
     private void Update()
     {
-        if (_requireServerAdmin.Value || _ignoreCraftingStationRoofRequirement.Value || _preventDurabilityLossFromDamage.Value || _preventDurabilityLossFromUse.Value)
+        if (_requireServerAdmin.Value || _ignoreCraftingStationRoofRequirement.Value || _preventDurabilityLossFromDamage.Value || _preventDurabilityLossFromUse.Value || LightweightXRayModule.ShouldPrimeAdminProbe())
         {
             PrimeServerAdminProbe();
         }
+
+        LightweightXRayModule.Update();
+    }
+
+    private void OnGUI()
+    {
+        LightweightXRayModule.OnGUI();
     }
 
     private void SetupConfigWatcher()
@@ -266,6 +279,11 @@ public class AdminQoLPlugin : BaseUnityPlugin
         return _adminOnlyFeatureAccess;
     }
 
+    internal static bool HasServerAdminAccessForClientFeature()
+    {
+        return HasCachedServerAdminAccessForAdminOnlyFeature();
+    }
+
     private static bool IsLocalPlayer(Humanoid humanoid)
     {
         return humanoid is Player player && player == Player.m_localPlayer;
@@ -419,6 +437,8 @@ public class AdminQoLPlugin : BaseUnityPlugin
         _adminProbeVerified = null;
         _adminProbeNextTime = 0f;
         _adminProbeDeadline = 0f;
+        _adminOnlyFeatureAccessFrame = -1;
+        _adminOnlyFeatureAccess = false;
     }
 
     private static long GetLocalPlayerId()
@@ -523,9 +543,10 @@ internal static class IgnoreCraftingStationRoofRequirementPatch
         }
     }
 
-    private static void Postfix(CraftingStation __instance, bool __state)
+    private static Exception? Finalizer(Exception? __exception, CraftingStation __instance, bool __state)
     {
         __instance.m_craftRequireRoof = __state;
+        return __exception;
     }
 }
 

@@ -1,20 +1,5 @@
-using System;
-using System.Collections;
-using System.Collections.Generic;
-using System.Diagnostics;
-using System.IO;
-using System.Linq;
-using System.Reflection;
-using BepInEx;
-using BepInEx.Bootstrap;
-using BepInEx.Configuration;
-using HarmonyLib;
-using TMPro;
 using UnityEngine;
-using UnityEngine.U2D;
-using UnityEngine.EventSystems;
 using UnityEngine.UI;
-using Object = UnityEngine.Object;
 
 namespace ConsolePanel;
 internal enum PanelVisualStyle
@@ -36,23 +21,6 @@ internal sealed class PanelImageStyle
         Material = material;
         Color = color;
         Type = type == Image.Type.Filled ? Image.Type.Simple : type;
-    }
-
-    internal static PanelImageStyle From(Image image)
-    {
-        Sprite sprite = image.sprite!;
-        Image.Type type = image.type;
-        if (type == Image.Type.Simple && sprite.border.sqrMagnitude > 0f)
-        {
-            type = Image.Type.Sliced;
-        }
-
-        return new PanelImageStyle(sprite, image.material, image.color, type);
-    }
-
-    internal static PanelImageStyle From(Sprite sprite, Color color, Image.Type type)
-    {
-        return new PanelImageStyle(sprite, null, color, type);
     }
 
     internal static PanelImageStyle From(Sprite sprite, Material? material, Color color, Image.Type type)

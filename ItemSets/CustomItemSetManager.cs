@@ -1,11 +1,7 @@
 using System;
-using System.Collections;
 using System.Collections.Generic;
-using System.Globalization;
 using System.IO;
 using System.Linq;
-using System.Reflection;
-using UnityEngine;
 using YamlDotNet.Serialization;
 using YamlDotNet.Serialization.NamingConventions;
 
@@ -82,7 +78,18 @@ internal static partial class CustomItemSetManager
                 return;
             }
 
-            List<YamlItemSet> yamlSets = LoadConfig();
+            List<YamlItemSet> yamlSets;
+            try
+            {
+                yamlSets = LoadConfig();
+            }
+            catch (Exception ex)
+            {
+                _loadedSetNames = new List<string>();
+                _itemModifiersBySetName = new Dictionary<string, List<ItemSetItemModifier>>(StringComparer.OrdinalIgnoreCase);
+                AdminQoLPlugin.Log.LogError($"Failed to prepare YAML itemsets: {ex.Message}");
+                return;
+            }
 
             List<string> loadedNames = new();
             List<ItemSets.ItemSet> appliedItemSets = new();
@@ -91,6 +98,12 @@ internal static partial class CustomItemSetManager
 
             foreach (YamlItemSet yamlSet in yamlSets)
             {
+                if (yamlSet == null)
+                {
+                    AdminQoLPlugin.Log.LogWarning("Skipped an empty YAML itemset entry.");
+                    continue;
+                }
+
                 if (yamlSet.Enabled == false)
                 {
                     continue;
@@ -102,7 +115,26 @@ internal static partial class CustomItemSetManager
                     continue;
                 }
 
-                if (yamlSet.ReplaceExisting == true)
+                bool replaceExisting = yamlSet.ReplaceExisting == true;
+                if (!replaceExisting && itemSets.m_sets.Any(set => IsNamedSet(set, yamlSet.Name)))
+                {
+                    AdminQoLPlugin.Log.LogWarning($"Skipped YAML itemset '{yamlSet.Name}' because a set with that name already exists.");
+                    continue;
+                }
+
+                ItemSets.ItemSet itemSet;
+                List<ItemSetItemModifier> itemModifiers;
+                try
+                {
+                    itemSet = BuildItemSet(yamlSet, out itemModifiers);
+                }
+                catch (Exception ex)
+                {
+                    AdminQoLPlugin.Log.LogWarning($"Skipped YAML itemset '{yamlSet.Name}' because it could not be built: {ex.Message}");
+                    continue;
+                }
+
+                if (replaceExisting)
                 {
                     List<(ItemSets.ItemSet Set, int Index)> replacedSets = itemSets.m_sets
                         .Select((set, index) => (Set: set, Index: index))
@@ -111,13 +143,7 @@ internal static partial class CustomItemSetManager
                     replacedItemSets.AddRange(replacedSets);
                     itemSets.m_sets.RemoveAll(set => IsNamedSet(set, yamlSet.Name));
                 }
-                else if (itemSets.m_sets.Any(set => IsNamedSet(set, yamlSet.Name)))
-                {
-                    AdminQoLPlugin.Log.LogWarning($"Skipped YAML itemset '{yamlSet.Name}' because a set with that name already exists.");
-                    continue;
-                }
 
-                ItemSets.ItemSet itemSet = BuildItemSet(yamlSet, out List<ItemSetItemModifier> itemModifiers);
                 itemSets.m_sets.Add(itemSet);
                 appliedItemSets.Add(itemSet);
                 loadedNames.Add(itemSet.m_name);

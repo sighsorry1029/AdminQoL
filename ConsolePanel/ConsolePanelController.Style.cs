@@ -1,18 +1,9 @@
 using System;
-using System.Collections;
 using System.Collections.Generic;
-using System.Diagnostics;
-using System.IO;
 using System.Linq;
-using System.Reflection;
-using BepInEx;
-using BepInEx.Bootstrap;
-using BepInEx.Configuration;
-using HarmonyLib;
 using TMPro;
 using UnityEngine;
 using UnityEngine.U2D;
-using UnityEngine.EventSystems;
 using UnityEngine.UI;
 using Object = UnityEngine.Object;
 
@@ -84,7 +75,6 @@ internal sealed partial class ConsolePanelController
             SurfaceRole.Header => new Color(0.55f, 0.42f, 0.30f, 0.76f),
             SurfaceRole.Search => new Color(0.20f, 0.18f, 0.16f, 0.82f),
             SurfaceRole.Scroll => new Color(0.28f, 0.25f, 0.23f, 0.42f),
-            SurfaceRole.Info => new Color(0.55f, 0.42f, 0.30f, 0.68f),
             SurfaceRole.MutedInfo => new Color(0.36f, 0.32f, 0.30f, 0.58f),
             SurfaceRole.Button => new Color(0.38f, 0.34f, 0.31f, 0.82f),
             SurfaceRole.FavoriteBar => new Color(0.28f, 0.25f, 0.23f, 0.78f),
@@ -259,20 +249,6 @@ internal sealed partial class ConsolePanelController
         return ConsolePanelModule.VisualStyle.Value == PanelVisualStyle.Modern
             ? new Color(1f, 0.90f, 0.16f, alpha)
             : new Color(1f, 0.70f, 0.32f, alpha);
-    }
-
-    private static Color AccentHighlightColor()
-    {
-        return ConsolePanelModule.VisualStyle.Value == PanelVisualStyle.Modern
-            ? new Color(1f, 0.96f, 0.32f, 1f)
-            : new Color(1f, 0.78f, 0.40f, 1f);
-    }
-
-    private static Color AccentPressedColor()
-    {
-        return ConsolePanelModule.VisualStyle.Value == PanelVisualStyle.Modern
-            ? new Color(1f, 0.98f, 0.50f, 1f)
-            : new Color(1f, 0.84f, 0.50f, 1f);
     }
 
     private static Color ButtonTextColor()

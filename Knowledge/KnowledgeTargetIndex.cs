@@ -12,8 +12,6 @@ internal sealed class KnowledgeTargetIndex
     private readonly ObjectDB? _objectDb;
     private readonly int _itemCount;
     private readonly int _recipeCount;
-    private readonly int _stationCount;
-    private readonly int _pieceCount;
     private readonly Dictionary<string, ItemDrop> _itemsByPrefab;
     private readonly Dictionary<string, List<Recipe>> _recipesByItemPrefab;
     private readonly Dictionary<string, CraftingStation> _stationsByPrefab;
@@ -35,8 +33,6 @@ internal sealed class KnowledgeTargetIndex
         _objectDb = objectDb;
         _itemCount = objectDb?.m_items?.Count ?? 0;
         _recipeCount = objectDb?.m_recipes?.Count ?? 0;
-        _stationCount = stations.Count;
-        _pieceCount = pieces.Count;
         Recipes = recipes;
         Items = items;
         Stations = stations;
@@ -194,19 +190,7 @@ internal sealed class KnowledgeTargetIndex
             return false;
         }
 
-        int stationCount = Resources.FindObjectsOfTypeAll<CraftingStation>().Count(station => station != null);
-        if (stationCount != _stationCount)
-        {
-            return false;
-        }
-
-        int pieceCount = 0;
-        foreach (PieceTable pieceTable in Resources.FindObjectsOfTypeAll<PieceTable>())
-        {
-            pieceCount += pieceTable.m_pieces.Count(pieceObject => pieceObject != null && pieceObject.GetComponent<Piece>() != null);
-        }
-
-        return pieceCount == _pieceCount;
+        return true;
     }
 
     private void AddItemKey(string? prefabName, ItemDrop item, HashSet<string> options)

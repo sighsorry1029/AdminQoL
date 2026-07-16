@@ -1,18 +1,12 @@
 using System;
-using System.Collections;
 using System.Collections.Generic;
 using System.Diagnostics;
-using System.IO;
 using System.Linq;
 using System.Reflection;
-using BepInEx;
-using BepInEx.Bootstrap;
 using BepInEx.Configuration;
 using HarmonyLib;
 using TMPro;
 using UnityEngine;
-using UnityEngine.U2D;
-using UnityEngine.EventSystems;
 using UnityEngine.UI;
 using Object = UnityEngine.Object;
 
@@ -139,10 +133,11 @@ internal static class TerminalInitPatch
         ConsoleCommandOwnership.EnterTerminalInit();
     }
 
-    private static void Postfix()
+    private static Exception? Finalizer(Exception? __exception)
     {
         ConsoleCommandOwnership.ExitTerminalInit();
         ConsoleCommandOwnership.MarkDirty();
+        return __exception;
     }
 }
 
@@ -211,7 +206,6 @@ internal sealed partial class ConsolePanelController : MonoBehaviour
         Header,
         Search,
         Scroll,
-        Info,
         MutedInfo,
         Button,
         FavoriteBar,

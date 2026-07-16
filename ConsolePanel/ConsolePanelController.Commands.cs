@@ -1,20 +1,9 @@
 using System;
-using System.Collections;
 using System.Collections.Generic;
-using System.Diagnostics;
-using System.IO;
 using System.Linq;
-using System.Reflection;
-using BepInEx;
-using BepInEx.Bootstrap;
-using BepInEx.Configuration;
-using HarmonyLib;
 using TMPro;
 using UnityEngine;
-using UnityEngine.U2D;
-using UnityEngine.EventSystems;
 using UnityEngine.UI;
-using Object = UnityEngine.Object;
 
 namespace ConsolePanel;
 internal sealed partial class ConsolePanelController
@@ -103,7 +92,7 @@ internal sealed partial class ConsolePanelController
         }
 
         ClearChildren(_categoryContent);
-        foreach (string owner in GetCategoryDisplayOrder())
+        foreach (string owner in _owners)
         {
             AddCategoryButton(owner, owner);
         }
@@ -120,14 +109,6 @@ internal sealed partial class ConsolePanelController
                 RefreshSelectionViews();
             });
             ApplySelectedButtonColor(button, string.Equals(owner, _selectedOwner, StringComparison.OrdinalIgnoreCase));
-        }
-    }
-
-    private IEnumerable<string> GetCategoryDisplayOrder()
-    {
-        foreach (string owner in _owners)
-        {
-            yield return owner;
         }
     }
 
@@ -510,11 +491,6 @@ internal sealed partial class ConsolePanelController
     private static float GetFavoriteActionAreaWidth()
     {
         int actionButtonCount = GetFavoriteTabCount();
-        return actionButtonCount * GetFavoriteActionButtonWidth() + Mathf.Max(0, actionButtonCount - 1) * ConsolePanelLayout.FavoriteActionSpacing;
-    }
-
-    private static float GetFavoriteActionButtonWidth()
-    {
-        return ConsolePanelLayout.FavoriteActionButtonWidth;
+        return actionButtonCount * ConsolePanelLayout.FavoriteActionButtonWidth + Mathf.Max(0, actionButtonCount - 1) * ConsolePanelLayout.FavoriteActionSpacing;
     }
 }

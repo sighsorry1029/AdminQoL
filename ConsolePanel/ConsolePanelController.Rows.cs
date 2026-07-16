@@ -1,20 +1,7 @@
-using System;
-using System.Collections;
 using System.Collections.Generic;
-using System.Diagnostics;
-using System.IO;
-using System.Linq;
-using System.Reflection;
-using BepInEx;
-using BepInEx.Bootstrap;
-using BepInEx.Configuration;
-using HarmonyLib;
 using TMPro;
 using UnityEngine;
-using UnityEngine.U2D;
-using UnityEngine.EventSystems;
 using UnityEngine.UI;
-using Object = UnityEngine.Object;
 
 namespace ConsolePanel;
 internal sealed partial class ConsolePanelController
@@ -119,7 +106,7 @@ internal sealed partial class ConsolePanelController
 
                 if (_favoriteButtonLayouts[i] != null)
                 {
-                    float width = GetFavoriteActionButtonWidth();
+                    float width = ConsolePanelLayout.FavoriteActionButtonWidth;
                     _favoriteButtonLayouts[i].minWidth = width;
                     _favoriteButtonLayouts[i].preferredWidth = width;
                 }

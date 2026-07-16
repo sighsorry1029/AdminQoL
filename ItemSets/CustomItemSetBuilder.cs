@@ -1,13 +1,7 @@
 using System;
-using System.Collections;
 using System.Collections.Generic;
-using System.Globalization;
-using System.IO;
 using System.Linq;
-using System.Reflection;
 using UnityEngine;
-using YamlDotNet.Serialization;
-using YamlDotNet.Serialization.NamingConventions;
 
 namespace AdminQoL;
 internal static partial class CustomItemSetManager
@@ -38,7 +32,7 @@ internal static partial class CustomItemSetManager
                 m_use = yamlItem.Use,
                 m_hotbarSlot = Mathf.Clamp(yamlItem.HotbarSlot, 0, 8)
             });
-            itemModifiers.Add(new ItemSetItemModifier(yamlSet.Name, resolvedPrefabName, yamlItem.Jewelcrafting, yamlItem.EpicLoot));
+            itemModifiers.Add(new ItemSetItemModifier(resolvedPrefabName, yamlItem.Jewelcrafting, yamlItem.EpicLoot));
         }
 
         foreach (YamlSetSkill yamlSkill in yamlSet.Skills)

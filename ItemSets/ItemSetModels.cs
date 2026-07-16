@@ -1,13 +1,5 @@
 using System;
-using System.Collections;
 using System.Collections.Generic;
-using System.Globalization;
-using System.IO;
-using System.Linq;
-using System.Reflection;
-using UnityEngine;
-using YamlDotNet.Serialization;
-using YamlDotNet.Serialization.NamingConventions;
 
 namespace AdminQoL;
 internal sealed class ActiveItemSetApplication
@@ -52,20 +44,26 @@ internal sealed class ActiveItemSetApplication
             return;
         }
 
-        OptionalItemSetModSupport.Apply(_setName, modifier, itemData);
+        if (modifier.Jewelcrafting != null)
+        {
+            JewelcraftingItemSetIntegration.Apply(_setName, modifier.PrefabName, itemData, modifier.Jewelcrafting);
+        }
+
+        if (modifier.EpicLoot != null)
+        {
+            EpicLootItemSetIntegration.Apply(_setName, modifier.PrefabName, itemData, modifier.EpicLoot);
+        }
     }
 }
 internal sealed class ItemSetItemModifier
 {
-    internal string SetName { get; }
     internal string PrefabName { get; }
     internal YamlJewelcraftingItem? Jewelcrafting { get; }
     internal YamlEpicLootItem? EpicLoot { get; }
     internal bool HasModData => Jewelcrafting != null || EpicLoot != null;
 
-    internal ItemSetItemModifier(string setName, string prefabName, YamlJewelcraftingItem? jewelcrafting, YamlEpicLootItem? epicLoot)
+    internal ItemSetItemModifier(string prefabName, YamlJewelcraftingItem? jewelcrafting, YamlEpicLootItem? epicLoot)
     {
-        SetName = setName;
         PrefabName = prefabName;
         Jewelcrafting = jewelcrafting;
         EpicLoot = epicLoot;

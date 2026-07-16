@@ -1,13 +1,7 @@
 using System;
-using System.Collections;
 using System.Collections.Generic;
-using System.Globalization;
 using System.IO;
 using System.Linq;
-using System.Reflection;
-using UnityEngine;
-using YamlDotNet.Serialization;
-using YamlDotNet.Serialization.NamingConventions;
 
 namespace AdminQoL;
 internal static partial class CustomItemSetManager
@@ -76,17 +70,19 @@ internal static partial class CustomItemSetManager
 
     private static void EnsureOptionalExampleFiles()
     {
-        WriteFileIfMissing(_epicLootFilePath, BuildEpicLootExampleYaml());
-        WriteFileIfMissing(_jewelcraftingFilePath, BuildJewelcraftingExampleYaml());
-    }
-
-    private static void WriteFileIfMissing(string path, string contents)
-    {
-        if (string.IsNullOrWhiteSpace(path) || File.Exists(path))
+        if (!string.IsNullOrWhiteSpace(_epicLootFilePath) && !File.Exists(_epicLootFilePath))
         {
-            return;
+            WriteExampleFile(_epicLootFilePath, BuildEpicLootExampleYaml());
         }
 
+        if (!string.IsNullOrWhiteSpace(_jewelcraftingFilePath) && !File.Exists(_jewelcraftingFilePath))
+        {
+            WriteExampleFile(_jewelcraftingFilePath, BuildJewelcraftingExampleYaml());
+        }
+    }
+
+    private static void WriteExampleFile(string path, string contents)
+    {
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
         File.WriteAllText(path, contents);
         AdminQoLPlugin.Log.LogInfo($"Created {Path.GetFileName(path)}.");
