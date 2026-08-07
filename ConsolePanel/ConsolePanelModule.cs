@@ -139,7 +139,7 @@ internal static class ConsoleCommandConstructorPatch
         ConsoleCommandOwnership.Record(__instance);
     }
 }
-[HarmonyPatch(typeof(global::Terminal), nameof(global::Terminal.InitTerminal))]
+[HarmonyPatch(typeof(global::Terminal), "InitTerminal")]
 internal static class TerminalInitPatch
 {
     private static void Prefix()

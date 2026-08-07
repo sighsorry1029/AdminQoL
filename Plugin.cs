@@ -25,7 +25,7 @@ internal static class AdminQoLConfigSections
 public class AdminQoLPlugin : BaseUnityPlugin
 {
     internal const string ModName = "AdminQoL";
-    internal const string ModVersion = "1.0.8";
+    internal const string ModVersion = "1.0.9";
     internal const string Author = "sighsorry";
     internal const string ModGUID = $"{Author}.{ModName}";
 
@@ -231,7 +231,7 @@ public class AdminQoLPlugin : BaseUnityPlugin
         return IsAdminOnlyFeatureEnabled(_preventDurabilityLossFromUse, humanoid);
     }
 
-    internal static ItemDurabilitySnapshot CaptureDurabilityForUse(Humanoid humanoid, ItemDrop.ItemData item)
+    internal static ItemDurabilitySnapshot CaptureDurabilityForUse(Humanoid humanoid, ItemDrop.ItemData? item)
     {
         return ShouldPreventDurabilityLossFromUse(humanoid)
             ? new ItemDurabilitySnapshot(item)
@@ -500,6 +500,11 @@ internal readonly struct ItemDurabilitySnapshot
 [HarmonyPatch(typeof(MessageHud), nameof(MessageHud.QueueUnlockMsg))]
 internal static class SuppressUnlockMessagePatch
 {
+    private static readonly MethodInfo? AddLogMethod = AccessTools.Method(
+        typeof(MessageHud),
+        "AddLog",
+        new[] { typeof(string) });
+
     private static bool Prefix(MessageHud __instance, string topic, string description)
     {
         if (!AdminQoLPlugin.ShouldSuppressUnlockNotifications())
@@ -509,7 +514,7 @@ internal static class SuppressUnlockMessagePatch
 
         if (AdminQoLPlugin.ShouldLogSuppressedUnlocks())
         {
-            __instance.AddLog($"{topic}: {description}");
+            AddLogMethod?.Invoke(__instance, new object[] { $"{topic}: {description}" });
         }
 
         return false;
@@ -564,7 +569,7 @@ internal static class IgnoreCraftingStationRoofRequirementPatch
     }
 }
 
-[HarmonyPatch(typeof(Player), nameof(Player.DamageArmorDurability))]
+[HarmonyPatch(typeof(Player), "DamageArmorDurability")]
 internal static class PreventArmorDurabilityLossFromDamagePatch
 {
     private static bool Prefix(Player __instance)
@@ -582,12 +587,17 @@ internal static class PreventPassiveDurabilityLossFromUsePatch
     }
 }
 
-[HarmonyPatch(typeof(Humanoid), nameof(Humanoid.BlockAttack), new[] { typeof(HitData), typeof(Character) })]
+[HarmonyPatch(typeof(Humanoid), "BlockAttack", new[] { typeof(HitData), typeof(Character) })]
 internal static class PreventBlockDurabilityLossFromUsePatch
 {
-    private static void Prefix(Humanoid __instance, ref ItemDurabilitySnapshot __state)
+    private static void Prefix(
+        Humanoid __instance,
+        ItemDrop.ItemData? ___m_leftItem,
+        ref ItemDurabilitySnapshot __state)
     {
-        __state = AdminQoLPlugin.CaptureDurabilityForUse(__instance, __instance.GetCurrentBlocker());
+        __state = AdminQoLPlugin.CaptureDurabilityForUse(
+            __instance,
+            ___m_leftItem ?? __instance.GetCurrentWeapon());
     }
 
     private static void Postfix(ItemDurabilitySnapshot __state)
@@ -601,15 +611,18 @@ internal static class PreventAttackDurabilityLossFromUsePatch
 {
     private static IEnumerable<MethodBase> TargetMethods()
     {
-        yield return AccessTools.Method(typeof(Attack), nameof(Attack.ProjectileAttackTriggered));
-        yield return AccessTools.Method(typeof(Attack), nameof(Attack.DoNonAttack));
-        yield return AccessTools.Method(typeof(Attack), nameof(Attack.DoAreaAttack));
-        yield return AccessTools.Method(typeof(Attack), nameof(Attack.DoMeleeAttack));
+        yield return AccessTools.Method(typeof(Attack), "ProjectileAttackTriggered");
+        yield return AccessTools.Method(typeof(Attack), "DoNonAttack");
+        yield return AccessTools.Method(typeof(Attack), "DoAreaAttack");
+        yield return AccessTools.Method(typeof(Attack), "DoMeleeAttack");
     }
 
-    private static void Prefix(Attack __instance, ref ItemDurabilitySnapshot __state)
+    private static void Prefix(
+        Humanoid ___m_character,
+        ItemDrop.ItemData? ___m_weapon,
+        ref ItemDurabilitySnapshot __state)
     {
-        __state = AdminQoLPlugin.CaptureDurabilityForUse(__instance.m_character, __instance.m_weapon);
+        __state = AdminQoLPlugin.CaptureDurabilityForUse(___m_character, ___m_weapon);
     }
 
     private static void Postfix(ItemDurabilitySnapshot __state)
@@ -618,12 +631,15 @@ internal static class PreventAttackDurabilityLossFromUsePatch
     }
 }
 
-[HarmonyPatch(typeof(Player), nameof(Player.UpdatePlacement), new[] { typeof(bool), typeof(float) })]
+[HarmonyPatch(typeof(Player), "UpdatePlacement", new[] { typeof(bool), typeof(float) })]
 internal static class PreventPlacementDurabilityLossFromUsePatch
 {
-    private static void Prefix(Player __instance, ref ItemDurabilitySnapshot __state)
+    private static void Prefix(
+        Player __instance,
+        ItemDrop.ItemData? ___m_rightItem,
+        ref ItemDurabilitySnapshot __state)
     {
-        __state = AdminQoLPlugin.CaptureDurabilityForUse(__instance, __instance.GetRightItem());
+        __state = AdminQoLPlugin.CaptureDurabilityForUse(__instance, ___m_rightItem);
     }
 
     private static void Postfix(ItemDurabilitySnapshot __state)
@@ -632,7 +648,7 @@ internal static class PreventPlacementDurabilityLossFromUsePatch
     }
 }
 
-[HarmonyPatch(typeof(Player), nameof(Player.Repair), new[] { typeof(ItemDrop.ItemData), typeof(Piece) })]
+[HarmonyPatch(typeof(Player), "Repair", new[] { typeof(ItemDrop.ItemData), typeof(Piece) })]
 internal static class PreventRepairDurabilityLossFromUsePatch
 {
     private static void Prefix(Player __instance, ItemDrop.ItemData toolItem, ref ItemDurabilitySnapshot __state)

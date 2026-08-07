@@ -1,8 +1,11 @@
+using System.Reflection;
+using HarmonyLib;
 using UnityEngine;
 
 namespace ConsolePanel;
 internal static class ConsolePanelInputBlock
 {
+    private static readonly AccessTools.FieldRef<GameCamera, bool>? MouseCaptureAccessor = CreateMouseCaptureAccessor();
     private static bool _active;
     private static bool _hasStoredMouseCapture;
     private static bool _previousMouseCapture;
@@ -39,30 +42,38 @@ internal static class ConsolePanelInputBlock
     private static void ApplyMouseCaptureBlock()
     {
         GameCamera camera = GameCamera.instance;
-        if (camera == null)
+        AccessTools.FieldRef<GameCamera, bool>? mouseCaptureAccessor = MouseCaptureAccessor;
+        if (camera == null || mouseCaptureAccessor == null)
         {
             return;
         }
 
         if (!_hasStoredMouseCapture)
         {
-            _previousMouseCapture = camera.m_mouseCapture;
+            _previousMouseCapture = mouseCaptureAccessor(camera);
             _hasStoredMouseCapture = true;
         }
 
-        camera.m_mouseCapture = false;
+        mouseCaptureAccessor(camera) = false;
         camera.UpdateMouseCapture();
     }
 
     private static void RestoreMouseCapture()
     {
         GameCamera camera = GameCamera.instance;
-        if (camera != null && _hasStoredMouseCapture)
+        AccessTools.FieldRef<GameCamera, bool>? mouseCaptureAccessor = MouseCaptureAccessor;
+        if (camera != null && mouseCaptureAccessor != null && _hasStoredMouseCapture)
         {
-            camera.m_mouseCapture = _previousMouseCapture;
+            mouseCaptureAccessor(camera) = _previousMouseCapture;
             camera.UpdateMouseCapture();
         }
 
         _hasStoredMouseCapture = false;
+    }
+
+    private static AccessTools.FieldRef<GameCamera, bool>? CreateMouseCaptureAccessor()
+    {
+        FieldInfo? field = AccessTools.Field(typeof(GameCamera), "m_mouseCapture");
+        return field == null ? null : AccessTools.FieldRefAccess<GameCamera, bool>(field);
     }
 }

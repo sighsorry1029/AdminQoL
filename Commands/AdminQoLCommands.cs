@@ -5,7 +5,7 @@ using HarmonyLib;
 using UnityEngine;
 
 namespace AdminQoL;
-[HarmonyPatch(typeof(Terminal), nameof(Terminal.InitTerminal))]
+[HarmonyPatch(typeof(Terminal), "InitTerminal")]
 internal static class AdminQoLCommands
 {
     private static void Postfix()

@@ -1,5 +1,6 @@
 | `Version` | `Update Notes`                                                                          |
 |-----------|-----------------------------------------------------------------------------------------|
+| 1.0.9     | - Fixed runtime `MethodAccessException` failures in durability protection, knowledge commands, and ConsolePanel access. <br> - Compiled against Valheim's runtime assemblies so inaccessible member references are caught during builds. |
 | 1.0.8     | - Made local game deployment opt-in and unified build path resolution. <br> - Fixed YAML itemset replacement restoration and isolated EpicLoot/Jewelcrafting API failures. <br> - Hardened admin revalidation, config/YAML reloads, shutdown cleanup, knowledge indexing, and ConsolePanel refresh state. |
 | 1.0.7     | - Added admin-only Prefab Profiling hover diagnostics with prefab, ZDO, creator, owner, and component details. <br> - Reduced repeated knowledge and itemset work, and hardened temporary state restoration. <br> - Hardened Release manifest updates and package staging validation. |
 | 1.0.6     | - Reduced repeated admin-only feature gating. <br> - Clarified YAML itemset reload state tracking. <br> - Consolidated ConsolePanel selection refresh flow. |

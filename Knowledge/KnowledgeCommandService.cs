@@ -1,12 +1,27 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using HarmonyLib;
 using UnityEngine;
 
 namespace AdminQoL;
 
 internal static class KnowledgeCommandService
 {
+    private delegate void PlayerAction(Player player);
+
+    private static readonly AccessTools.FieldRef<Player, HashSet<string>> KnownRecipes =
+        RequirePlayerField<HashSet<string>>("m_knownRecipes");
+    private static readonly AccessTools.FieldRef<Player, Dictionary<string, int>> KnownStations =
+        RequirePlayerField<Dictionary<string, int>>("m_knownStations");
+    private static readonly AccessTools.FieldRef<Player, HashSet<string>> KnownMaterials =
+        RequirePlayerField<HashSet<string>>("m_knownMaterial");
+    private static readonly AccessTools.FieldRef<Player, HashSet<string>> KnownTrophies =
+        RequirePlayerField<HashSet<string>>("m_trophies");
+    private static readonly PlayerAction RefreshKnownRecipes = AccessTools.MethodDelegate<PlayerAction>(
+        AccessTools.DeclaredMethod(typeof(Player), "UpdateKnownRecipesList", Type.EmptyTypes)
+        ?? throw new MissingMethodException(typeof(Player).FullName, "UpdateKnownRecipesList"));
+
     internal static KnowledgeCommandResult LearnAll(Player localPlayer)
     {
         KnowledgeTargetIndex index = KnowledgeTargetIndex.Current();
@@ -15,7 +30,7 @@ internal static class KnowledgeCommandService
         int learnedStations = index.Stations.Sum(station => station != null ? SetStationKnowledge(localPlayer, station, learn: true) : 0);
         int learnedItems = index.Items.Sum(item => item != null ? SetItemAndTrophyDiscovery(localPlayer, item, learn: true) : 0);
 
-        localPlayer.UpdateKnownRecipesList();
+        RefreshKnownRecipes(localPlayer);
         return KnowledgeCommandResult.Ok($"AdminQoL learned {learnedRecipes} recipes, {learnedPieces} build pieces, {learnedStations} station entries, and {learnedItems} item/trophy discoveries.");
     }
 
@@ -65,7 +80,7 @@ internal static class KnowledgeCommandService
             int changed = SetPieceKnowledge(localPlayer, pieces, learn);
             if (learn)
             {
-                localPlayer.UpdateKnownRecipesList();
+                RefreshKnownRecipes(localPlayer);
             }
 
             string pieceNames = string.Join(", ", pieces.Select(BestPieceName).Distinct(StringComparer.OrdinalIgnoreCase));
@@ -86,7 +101,7 @@ internal static class KnowledgeCommandService
     private static int SetRecipeKnowledge(Player player, IEnumerable<Recipe> recipes, bool learn)
     {
         return SetKnownNames(
-            player.m_knownRecipes,
+            KnownRecipes(player),
             recipes.Select(recipe => recipe?.m_item?.m_itemData?.m_shared?.m_name),
             learn);
     }
@@ -94,7 +109,7 @@ internal static class KnowledgeCommandService
     private static int SetPieceKnowledge(Player player, IEnumerable<Piece> pieces, bool learn)
     {
         return SetKnownNames(
-            player.m_knownRecipes,
+            KnownRecipes(player),
             pieces.Select(piece => piece?.m_name),
             learn);
     }
@@ -142,15 +157,16 @@ internal static class KnowledgeCommandService
             return 0;
         }
 
+        Dictionary<string, int> knownStations = KnownStations(player);
         if (learn)
         {
-            int before = player.m_knownStations.TryGetValue(station.m_name, out int knownLevel) ? knownLevel : 0;
+            int before = knownStations.TryGetValue(station.m_name, out int knownLevel) ? knownLevel : 0;
             player.AddKnownStation(station);
-            int after = player.m_knownStations.TryGetValue(station.m_name, out int newLevel) ? newLevel : 0;
+            int after = knownStations.TryGetValue(station.m_name, out int newLevel) ? newLevel : 0;
             return after > before ? 1 : 0;
         }
 
-        return player.m_knownStations.Remove(station.m_name) ? 1 : 0;
+        return knownStations.Remove(station.m_name) ? 1 : 0;
     }
 
     private static int SetItemAndTrophyDiscovery(Player player, ItemDrop itemDrop, bool learn)
@@ -162,11 +178,13 @@ internal static class KnowledgeCommandService
         }
 
         string itemName = sharedName!;
+        HashSet<string> knownMaterials = KnownMaterials(player);
+        HashSet<string> knownTrophies = KnownTrophies(player);
         if (learn)
         {
-            int learnedEntries = player.m_knownMaterial.Add(itemName) ? 1 : 0;
+            int learnedEntries = knownMaterials.Add(itemName) ? 1 : 0;
             string? learnedTrophyKey = GetTrophyKey(itemDrop);
-            if (!string.IsNullOrWhiteSpace(learnedTrophyKey) && player.m_trophies.Add(learnedTrophyKey))
+            if (!string.IsNullOrWhiteSpace(learnedTrophyKey) && knownTrophies.Add(learnedTrophyKey!))
             {
                 learnedEntries++;
             }
@@ -174,14 +192,21 @@ internal static class KnowledgeCommandService
             return learnedEntries;
         }
 
-        int changed = player.m_knownMaterial.Remove(itemName) ? 1 : 0;
+        int changed = knownMaterials.Remove(itemName) ? 1 : 0;
         string? trophyKey = GetTrophyKey(itemDrop);
-        if (!string.IsNullOrWhiteSpace(trophyKey) && player.m_trophies.Remove(trophyKey))
+        if (!string.IsNullOrWhiteSpace(trophyKey) && knownTrophies.Remove(trophyKey!))
         {
             changed++;
         }
 
         return changed;
+    }
+
+    private static AccessTools.FieldRef<Player, TField> RequirePlayerField<TField>(string name)
+    {
+        return AccessTools.FieldRefAccess<Player, TField>(
+            AccessTools.DeclaredField(typeof(Player), name)
+            ?? throw new MissingFieldException(typeof(Player).FullName, name));
     }
 
     private static string? GetTrophyKey(ItemDrop itemDrop)

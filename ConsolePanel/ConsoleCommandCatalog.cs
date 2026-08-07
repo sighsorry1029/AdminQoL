@@ -1,16 +1,36 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Reflection;
 using BepInEx.Bootstrap;
+using HarmonyLib;
 
 namespace ConsolePanel;
 
 internal static class ConsoleCommandCatalog
 {
+    private static readonly FieldInfo? CommandsField = AccessTools.Field(typeof(global::Terminal), "commands");
+    private static readonly AccessTools.FieldRef<Dictionary<string, global::Terminal.ConsoleCommand>>? CommandsAccessor =
+        CreateCommandsAccessor();
+
     internal static List<CommandEntry> CaptureVisibleCommands(global::Console? console)
     {
         List<CommandEntry> entries = new();
-        foreach (KeyValuePair<string, global::Terminal.ConsoleCommand> pair in global::Terminal.commands)
+        AccessTools.FieldRef<Dictionary<string, global::Terminal.ConsoleCommand>>? commandsAccessor = CommandsAccessor;
+        if (commandsAccessor == null)
+        {
+            AddCompatibilityCommands(entries);
+            return entries;
+        }
+
+        Dictionary<string, global::Terminal.ConsoleCommand>? commands = commandsAccessor();
+        if (commands == null)
+        {
+            AddCompatibilityCommands(entries);
+            return entries;
+        }
+
+        foreach (KeyValuePair<string, global::Terminal.ConsoleCommand> pair in commands)
         {
             global::Terminal.ConsoleCommand command = pair.Value;
             if (command == null || string.IsNullOrWhiteSpace(command.Command))
@@ -44,6 +64,13 @@ internal static class ConsoleCommandCatalog
 
         AddCompatibilityCommands(entries);
         return entries;
+    }
+
+    private static AccessTools.FieldRef<Dictionary<string, global::Terminal.ConsoleCommand>>? CreateCommandsAccessor()
+    {
+        return CommandsField == null
+            ? null
+            : AccessTools.StaticFieldRefAccess<Dictionary<string, global::Terminal.ConsoleCommand>>(CommandsField);
     }
 
     internal static int OwnerSortWeight(string owner)
