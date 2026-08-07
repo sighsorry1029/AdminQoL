@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Diagnostics;
 using System.Linq;
 using System.Reflection;
 using BepInEx.Configuration;
@@ -28,6 +27,7 @@ internal static class ConsolePanelModule
 
     internal static void Initialize(GameObject host, ConfigFile config)
     {
+        UnsubscribeFavoriteConfigEvents();
         ConfigFile = config;
         VisualStyle = config.Bind(ConsolePanelConfig.PanelSection, "Panel Visual Style", PanelVisualStyle.Modern, OrderedDescription("Visual style for ConsolePanel. Off disables ConsolePanel entirely, Wood uses Valheim-style wood panels, Modern uses ConfigurationManager-like flat panels.", 600));
         TogglePanelKey = config.Bind(ConsolePanelConfig.PanelSection, "Toggle Panel Key", new KeyboardShortcut(KeyCode.F6), OrderedDescription("Keyboard shortcut that toggles ConsolePanel while Valheim's F5 console is visible.", 500));
@@ -41,10 +41,10 @@ internal static class ConsolePanelModule
         {
             FavoriteTabCommands[i] = config.Bind(ConsolePanelConfig.FavoritesSection, $"Favorite {i + 1} Commands", "", $"Pipe-separated favorite console commands for numbered favorite tab {i + 1}.");
         }
-        FavoriteTabCount.SettingChanged += (_, _) => Controller?.OnFavoriteConfigChanged();
+        FavoriteTabCount.SettingChanged += OnFavoriteConfigSettingChanged;
         for (int i = 0; i < ConsolePanelLayout.MaxFavoriteTabs; i++)
         {
-            FavoriteTabCommands[i].SettingChanged += (_, _) => Controller?.OnFavoriteConfigChanged();
+            FavoriteTabCommands[i].SettingChanged += OnFavoriteConfigSettingChanged;
         }
 
         if (Controller == null)
@@ -55,19 +55,41 @@ internal static class ConsolePanelModule
 
     internal static void Shutdown()
     {
+        UnsubscribeFavoriteConfigEvents();
         if (Controller != null)
         {
             Object.Destroy(Controller);
             Controller = null;
         }
 
-        ConfigFile?.Save();
         ConfigFile = null;
     }
 
-    internal static void SaveConfig()
+    private static void OnFavoriteConfigSettingChanged(object sender, EventArgs args)
     {
-        ConfigFile?.Save();
+        Controller?.OnFavoriteConfigChanged();
+    }
+
+    private static void UnsubscribeFavoriteConfigEvents()
+    {
+        if (FavoriteTabCommands == null)
+        {
+            return;
+        }
+
+        if (FavoriteTabCount != null)
+        {
+            FavoriteTabCount.SettingChanged -= OnFavoriteConfigSettingChanged;
+        }
+
+        for (int i = 0; i < FavoriteTabCommands.Length; i++)
+        {
+            ConfigEntry<string>? entry = FavoriteTabCommands[i];
+            if (entry != null)
+            {
+                entry.SettingChanged -= OnFavoriteConfigSettingChanged;
+            }
+        }
     }
 
     internal static void UpdateConfigWithoutImmediateSave(Func<bool> update)
@@ -91,15 +113,7 @@ internal static class ConsolePanelModule
             return;
         }
 
-        if (update())
-        {
-            SaveConfig();
-        }
-    }
-
-    [Conditional("ADMINQOL_DIAGNOSTICS")]
-    internal static void Diagnostic(string message)
-    {
+        update();
     }
 
     private static ConfigDescription OrderedDescription(string description, int order)
@@ -136,7 +150,6 @@ internal static class TerminalInitPatch
     private static Exception? Finalizer(Exception? __exception)
     {
         ConsoleCommandOwnership.ExitTerminalInit();
-        ConsoleCommandOwnership.MarkDirty();
         return __exception;
     }
 }
@@ -214,7 +227,6 @@ internal sealed partial class ConsolePanelController : MonoBehaviour
         ScrollbarHandle
     }
 
-    private readonly List<CommandEntry> _commands = new();
     private readonly List<CommandEntry> _allRows = new();
     private readonly Dictionary<string, List<CommandEntry>> _commandsByOwner = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, CommandEntry> _commandsByName = new(StringComparer.OrdinalIgnoreCase);
@@ -261,8 +273,6 @@ internal sealed partial class ConsolePanelController : MonoBehaviour
     private bool _previousCursorVisible;
     private CursorLockMode _previousCursorLockState;
     private float _nextRefresh;
-    private int _lastOwnershipVersion = -1;
-    private int _lastCommandCount = -1;
     private bool _tmpDefaultFontApplied;
     private float _vanillaConsoleBottomFromPanelCanvas = -1f;
     private string? _lastRenderedOwner;
@@ -578,19 +588,11 @@ internal sealed partial class ConsolePanelController : MonoBehaviour
             RestoreVanillaConsoleLayout();
             _vanillaConsoleRect = rect;
             _originalVanillaConsoleRectState = RectTransformState.Capture(rect);
-            ConsolePanelModule.Diagnostic(
-                $"captured vanilla console rect '{GetTransformPath(rect)}': " +
-                $"anchorMin={rect.anchorMin}, anchorMax={rect.anchorMax}, offsetMin={rect.offsetMin}, offsetMax={rect.offsetMax}");
         }
 
         RectTransformState original = _originalVanillaConsoleRectState ?? RectTransformState.Capture(rect);
         float bottomOffset = GetVanillaConsoleBottomOffset();
-        rect.anchorMin = original.AnchorMin;
-        rect.anchorMax = original.AnchorMax;
-        rect.pivot = original.Pivot;
-        rect.anchoredPosition = original.AnchoredPosition;
-        rect.sizeDelta = original.SizeDelta;
-        rect.offsetMax = original.OffsetMax;
+        original.Apply(rect);
         rect.offsetMin = new Vector2(original.OffsetMin.x, bottomOffset);
         _vanillaConsoleBottomFromPanelCanvas = TryGetRectBottomFromPanelCanvas(rect, out float consoleBottom)
             ? consoleBottom
@@ -737,22 +739,6 @@ internal sealed partial class ConsolePanelController : MonoBehaviour
 
         return null;
     }
-
-    private static string GetTransformPath(Transform transform)
-    {
-        List<string> parts = new();
-        for (Transform? current = transform; current != null; current = current.parent)
-        {
-            parts.Add(current.name);
-        }
-
-        parts.Reverse();
-        return string.Join("/", parts);
-    }
-
-
-
-
 
     private void SetVisible(bool visible)
     {

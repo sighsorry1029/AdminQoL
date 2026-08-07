@@ -10,20 +10,12 @@ internal sealed partial class ConsolePanelController
 {
     private void RefreshIfNeeded(bool force)
     {
-        int commandCount = global::Terminal.commands.Count;
         if (!force && Time.unscaledTime < _nextRefresh)
         {
             return;
         }
 
         _nextRefresh = Time.unscaledTime + ConsolePanelLayout.CommandRefreshSeconds;
-        if (!force && _lastOwnershipVersion == ConsoleCommandOwnership.Version && _lastCommandCount == commandCount)
-        {
-            return;
-        }
-
-        _lastOwnershipVersion = ConsoleCommandOwnership.Version;
-        _lastCommandCount = commandCount;
         RebuildCommandModel();
         RefreshSelectionViews();
     }
@@ -37,7 +29,6 @@ internal sealed partial class ConsolePanelController
 
     private void RebuildCommandModel()
     {
-        _commands.Clear();
         _allRows.Clear();
         _commandsByOwner.Clear();
         _commandsByName.Clear();
@@ -54,15 +45,13 @@ internal sealed partial class ConsolePanelController
         }
 
         _owners.AddRange(_commandsByOwner.Keys.OrderBy(ConsoleCommandCatalog.OwnerSortWeight).ThenBy(owner => owner, StringComparer.OrdinalIgnoreCase));
-        _allRows.AddRange(_commands
+        _allRows.AddRange(_commandsByName.Values
             .OrderBy(entry => ConsoleCommandCatalog.OwnerSortWeight(entry.Owner))
             .ThenBy(entry => entry.Owner, StringComparer.OrdinalIgnoreCase)
             .ThenBy(entry => entry.Command, StringComparer.OrdinalIgnoreCase));
-        ConsolePanelModule.Diagnostic($"captured {_commands.Count} visible commands in {_owners.Count} groups: {string.Join(", ", _owners.Select(owner => $"{owner}={_commandsByOwner[owner].Count}"))}");
         if (!IsBuiltInOwner(_selectedOwner) && !_owners.Contains(_selectedOwner, StringComparer.OrdinalIgnoreCase))
         {
             _selectedOwner = _owners.FirstOrDefault() ?? AllOwner;
-            ConsolePanelModule.Diagnostic($"selected owner changed to '{_selectedOwner}' after rebuild");
         }
     }
 
@@ -73,7 +62,6 @@ internal sealed partial class ConsolePanelController
             return;
         }
 
-        _commands.Add(entry);
         _commandsByName[entry.Command] = entry;
         if (!_commandsByOwner.TryGetValue(entry.Owner, out List<CommandEntry> list))
         {
@@ -102,7 +90,6 @@ internal sealed partial class ConsolePanelController
             string capturedOwner = owner;
             Button button = CreateTabButton(_categoryContent, label, () =>
             {
-                ConsolePanelModule.Diagnostic($"category clicked: '{capturedOwner}'");
                 _selectedOwner = string.Equals(_selectedOwner, capturedOwner, StringComparison.OrdinalIgnoreCase)
                     ? AllOwner
                     : capturedOwner;
@@ -151,8 +138,6 @@ internal sealed partial class ConsolePanelController
         List<CommandEntry> rows = ApplySearch(GetSelectedRows());
         string renderKey = _selectedOwner + "|" + _searchText;
         bool resetScroll = !string.Equals(_lastRenderedOwner, renderKey, StringComparison.OrdinalIgnoreCase);
-        string preview = rows.Count == 0 ? "" : $", preview={string.Join(", ", rows.Take(ConsolePanelLayout.CommandPreviewCount).Select(row => row.Command))}";
-        ConsolePanelModule.Diagnostic($"refresh command rows: selected='{_selectedOwner}', rows={rows.Count}, contentActive={_commandContent.gameObject.activeInHierarchy}{preview}");
         if (_headerLabel != null)
         {
             _headerLabel.text = $"{GetOwnerDisplayName(_selectedOwner)} commands ({rows.Count})";

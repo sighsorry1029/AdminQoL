@@ -14,7 +14,6 @@ internal sealed partial class ConsolePanelController
         private readonly Transform _actionsTransform;
         private readonly LayoutElement _actionElement;
         private readonly List<Button> _favoriteButtons = new();
-        private readonly List<LayoutElement> _favoriteButtonLayouts = new();
         private ManualHoverTooltip? _tooltip;
         private CommandEntry _entry;
         private bool _hasEntry;
@@ -87,13 +86,13 @@ internal sealed partial class ConsolePanelController
                 _tooltip.enabled = false;
             }
 
-            EnsureFavoriteButtons();
+            int count = GetFavoriteTabCount();
+            EnsureFavoriteButtons(count);
             float actionWidth = GetFavoriteActionAreaWidth();
             _actionElement.minWidth = actionWidth;
             _actionElement.preferredWidth = actionWidth;
             _actionElement.flexibleWidth = 0f;
 
-            int count = GetFavoriteTabCount();
             for (int i = 0; i < _favoriteButtons.Count; i++)
             {
                 Button button = _favoriteButtons[i];
@@ -104,13 +103,6 @@ internal sealed partial class ConsolePanelController
                     continue;
                 }
 
-                if (_favoriteButtonLayouts[i] != null)
-                {
-                    float width = ConsolePanelLayout.FavoriteActionButtonWidth;
-                    _favoriteButtonLayouts[i].minWidth = width;
-                    _favoriteButtonLayouts[i].preferredWidth = width;
-                }
-
                 _owner.RegisterFavoriteActionButton(entry.Command, i, button);
                 _owner.ApplySelectedButtonColor(button, _owner.IsFavoriteInTab(i, entry.Command));
             }
@@ -118,9 +110,9 @@ internal sealed partial class ConsolePanelController
             LayoutRebuilder.MarkLayoutForRebuild(RectTransform);
         }
 
-        private void EnsureFavoriteButtons()
+        private void EnsureFavoriteButtons(int count)
         {
-            while (_favoriteButtons.Count < ConsolePanelLayout.MaxFavoriteTabs)
+            while (_favoriteButtons.Count < count)
             {
                 int targetIndex = _favoriteButtons.Count;
                 Button button = _owner.CreateFavoriteActionButton(_actionsTransform, (targetIndex + 1).ToString(), () =>
@@ -131,7 +123,6 @@ internal sealed partial class ConsolePanelController
                     }
                 });
                 _favoriteButtons.Add(button);
-                _favoriteButtonLayouts.Add(button.GetComponent<LayoutElement>());
             }
         }
     }

@@ -10,53 +10,10 @@ internal static class KnowledgeCommandService
     internal static KnowledgeCommandResult LearnAll(Player localPlayer)
     {
         KnowledgeTargetIndex index = KnowledgeTargetIndex.Current();
-        int learnedRecipes = 0;
-        int learnedPieces = 0;
-        int learnedStations = 0;
-        int learnedItems = 0;
-
-        foreach (Recipe recipe in index.Recipes)
-        {
-            string? recipeName = recipe?.m_item?.m_itemData?.m_shared?.m_name;
-            if (!string.IsNullOrWhiteSpace(recipeName) && localPlayer.m_knownRecipes.Add(recipeName))
-            {
-                learnedRecipes++;
-            }
-        }
-
-        foreach (Piece piece in index.Pieces)
-        {
-            if (!string.IsNullOrWhiteSpace(piece.m_name) && localPlayer.m_knownRecipes.Add(piece.m_name))
-            {
-                learnedPieces++;
-            }
-        }
-
-        foreach (CraftingStation station in index.Stations)
-        {
-            if (station == null || string.IsNullOrWhiteSpace(station.m_name))
-            {
-                continue;
-            }
-
-            int before = localPlayer.m_knownStations.TryGetValue(station.m_name, out int knownLevel) ? knownLevel : 0;
-            localPlayer.AddKnownStation(station);
-            int after = localPlayer.m_knownStations.TryGetValue(station.m_name, out int newLevel) ? newLevel : 0;
-            if (after > before)
-            {
-                learnedStations++;
-            }
-        }
-
-        foreach (ItemDrop itemDrop in index.Items)
-        {
-            if (itemDrop == null || string.IsNullOrWhiteSpace(itemDrop.m_itemData?.m_shared?.m_name))
-            {
-                continue;
-            }
-
-            learnedItems += SetItemAndTrophyDiscovery(localPlayer, itemDrop, learn: true);
-        }
+        int learnedRecipes = SetRecipeKnowledge(localPlayer, index.Recipes, learn: true);
+        int learnedPieces = SetPieceKnowledge(localPlayer, index.Pieces, learn: true);
+        int learnedStations = index.Stations.Sum(station => station != null ? SetStationKnowledge(localPlayer, station, learn: true) : 0);
+        int learnedItems = index.Items.Sum(item => item != null ? SetItemAndTrophyDiscovery(localPlayer, item, learn: true) : 0);
 
         localPlayer.UpdateKnownRecipesList();
         return KnowledgeCommandResult.Ok($"AdminQoL learned {learnedRecipes} recipes, {learnedPieces} build pieces, {learnedStations} station entries, and {learnedItems} item/trophy discoveries.");
@@ -128,64 +85,48 @@ internal static class KnowledgeCommandService
 
     private static int SetRecipeKnowledge(Player player, IEnumerable<Recipe> recipes, bool learn)
     {
-        int changed = 0;
-        HashSet<string> processed = new(StringComparer.OrdinalIgnoreCase);
-        foreach (Recipe recipe in recipes)
-        {
-            string? knownName = recipe?.m_item?.m_itemData?.m_shared?.m_name;
-            if (string.IsNullOrWhiteSpace(knownName))
-            {
-                continue;
-            }
-
-            string recipeName = knownName!;
-            if (!processed.Add(recipeName))
-            {
-                continue;
-            }
-
-            if (learn)
-            {
-                if (player.m_knownRecipes.Add(recipeName))
-                {
-                    changed++;
-                }
-            }
-            else if (player.m_knownRecipes.Remove(recipeName))
-            {
-                changed++;
-            }
-        }
-
-        return changed;
+        return SetKnownNames(
+            player.m_knownRecipes,
+            recipes.Select(recipe => recipe?.m_item?.m_itemData?.m_shared?.m_name),
+            learn);
     }
 
     private static int SetPieceKnowledge(Player player, IEnumerable<Piece> pieces, bool learn)
     {
+        return SetKnownNames(
+            player.m_knownRecipes,
+            pieces.Select(piece => piece?.m_name),
+            learn);
+    }
+
+    private static int SetKnownNames(ISet<string> knownNames, IEnumerable<string?> names, bool learn)
+    {
         int changed = 0;
-        HashSet<string> processed = new(StringComparer.OrdinalIgnoreCase);
-        foreach (Piece piece in pieces)
+        IEqualityComparer<string> comparer = knownNames is HashSet<string> hashSet
+            ? hashSet.Comparer
+            : StringComparer.Ordinal;
+        HashSet<string> processed = new(comparer);
+        foreach (string? name in names)
         {
-            string? knownName = piece?.m_name;
-            if (string.IsNullOrWhiteSpace(knownName))
+            if (string.IsNullOrWhiteSpace(name))
             {
                 continue;
             }
 
-            string pieceName = knownName!;
-            if (!processed.Add(pieceName))
+            string knownName = name!;
+            if (!processed.Add(knownName))
             {
                 continue;
             }
 
             if (learn)
             {
-                if (player.m_knownRecipes.Add(pieceName))
+                if (knownNames.Add(knownName))
                 {
                     changed++;
                 }
             }
-            else if (player.m_knownRecipes.Remove(pieceName))
+            else if (knownNames.Remove(knownName))
             {
                 changed++;
             }

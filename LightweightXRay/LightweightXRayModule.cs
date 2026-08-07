@@ -290,13 +290,7 @@ internal static class LightweightXRayModule
             return null;
         }
 
-        ZNetView? view = target.GetComponentInParent<ZNetView>();
-        if (view == null && target.transform.root != null)
-        {
-            view = target.transform.root.GetComponent<ZNetView>();
-        }
-
-        return view;
+        return target.GetComponentInParent<ZNetView>();
     }
 
     private static bool IsDisplayRequested()
@@ -355,7 +349,7 @@ internal static class LightweightXRayModule
             _labelStyle = new GUIStyle(GUI.skin.label)
             {
                 alignment = TextAnchor.UpperLeft,
-                fontSize = 14,
+                fontSize = DefaultFontSize,
                 richText = false,
                 wordWrap = true
             };

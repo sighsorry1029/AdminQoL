@@ -10,6 +10,7 @@ internal static class AdminQoLCommands
 {
     private static void Postfix()
     {
+        KnowledgeTargetIndex.Invalidate();
         AddCommand("adminqol_learn", "Learns a prefab target item recipe/build piece/crafting station recipe group. Use 'all' to learn everything.", LearnCommand, GetLearnTargetOptions);
         AddCommand("adminqol_unlearn", "Unlearns a prefab target item recipe/build piece/crafting station recipe group. Use 'all' to reset known items.", UnlearnCommand, GetLearnTargetOptions);
         AddCommand("adminqol_clearinventory", "Permanently removes every item from the local player's inventory.", ClearInventory);

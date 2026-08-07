@@ -96,12 +96,10 @@ internal sealed partial class ConsolePanelController
         Sprite? sprite = FindLoadedSprite("woodpanel_trophys");
         if (sprite == null)
         {
-            ConsolePanelModule.Diagnostic("wood panel style unavailable: sprite 'woodpanel_trophys' was not found");
             return null;
         }
 
         Material? material = FindLoadedMaterial("litpanel");
-        ConsolePanelModule.Diagnostic($"wood panel style selected: sprite='{sprite.name}', material='{material?.name ?? "none"}', type={Image.Type.Sliced}");
         return PanelImageStyle.From(sprite, material, Color.white, Image.Type.Sliced);
     }
 
@@ -111,7 +109,6 @@ internal sealed partial class ConsolePanelController
                                      ?? global::Console.instance?.m_search?.font;
         if (consoleFont != null)
         {
-            ConsolePanelModule.Diagnostic($"using TMP font from console: '{consoleFont.name}'");
             return consoleFont;
         }
 
@@ -136,7 +133,6 @@ internal sealed partial class ConsolePanelController
                                        ?? fonts.FirstOrDefault(font => font.name.IndexOf(name, StringComparison.OrdinalIgnoreCase) >= 0);
                 if (match != null)
                 {
-                    ConsolePanelModule.Diagnostic($"using TMP font from resources: '{match.name}'");
                     return match;
                 }
             }
@@ -144,13 +140,11 @@ internal sealed partial class ConsolePanelController
             TMP_FontAsset? fallback = fonts.FirstOrDefault();
             if (fallback != null)
             {
-                ConsolePanelModule.Diagnostic($"using first loaded TMP font: '{fallback.name}'");
                 return fallback;
             }
         }
-        catch (Exception ex)
+        catch
         {
-            ConsolePanelModule.Diagnostic($"failed to find loaded TMP font: {ex.Message}");
         }
 
         try
@@ -158,12 +152,10 @@ internal sealed partial class ConsolePanelController
             Font osFont = Font.CreateDynamicFontFromOSFont(new[] { "Arial", "Segoe UI", "Malgun Gothic" }, 16);
             TMP_FontAsset runtimeFont = TMP_FontAsset.CreateFontAsset(osFont);
             runtimeFont.name = "ConsolePanel_RuntimeTMPFont";
-            ConsolePanelModule.Diagnostic("created runtime TMP font asset");
             return runtimeFont;
         }
-        catch (Exception ex)
+        catch
         {
-            ConsolePanelModule.Diagnostic($"failed to create runtime TMP font: {ex.Message}");
             return null;
         }
     }
@@ -180,11 +172,9 @@ internal sealed partial class ConsolePanelController
         {
             TMP_Settings.defaultFontAsset = _font;
             _tmpDefaultFontApplied = true;
-            ConsolePanelModule.Diagnostic($"set TMP default font asset to '{_font.name}'");
         }
-        catch (Exception ex)
+        catch
         {
-            ConsolePanelModule.Diagnostic($"failed to set TMP default font asset: {ex.Message}");
         }
     }
 

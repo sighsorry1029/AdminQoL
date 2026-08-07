@@ -8,7 +8,7 @@ internal static partial class CustomItemSetManager
 {
     private static List<YamlItemSet> LoadConfig()
     {
-        EnsureYamlFileFromVanillaSets();
+        TryGenerateFile(_filePath, EnsureYamlFileFromVanillaSets);
         EnsureOptionalExampleFiles();
 
         List<YamlItemSet> itemSets = new();
@@ -64,20 +64,31 @@ internal static partial class CustomItemSetManager
 
     private static bool IsAssemblyLoaded(string assemblyName)
     {
-        return AppDomain.CurrentDomain.GetAssemblies()
-            .Any(assembly => string.Equals(assembly.GetName().Name, assemblyName, StringComparison.OrdinalIgnoreCase));
+        return OptionalModReflection.FindAssembly(assemblyName) != null;
     }
 
     private static void EnsureOptionalExampleFiles()
     {
         if (!string.IsNullOrWhiteSpace(_epicLootFilePath) && !File.Exists(_epicLootFilePath))
         {
-            WriteExampleFile(_epicLootFilePath, BuildEpicLootExampleYaml());
+            TryGenerateFile(_epicLootFilePath, () => WriteExampleFile(_epicLootFilePath, BuildEpicLootExampleYaml()));
         }
 
         if (!string.IsNullOrWhiteSpace(_jewelcraftingFilePath) && !File.Exists(_jewelcraftingFilePath))
         {
-            WriteExampleFile(_jewelcraftingFilePath, BuildJewelcraftingExampleYaml());
+            TryGenerateFile(_jewelcraftingFilePath, () => WriteExampleFile(_jewelcraftingFilePath, BuildJewelcraftingExampleYaml()));
+        }
+    }
+
+    private static void TryGenerateFile(string path, Action generateFile)
+    {
+        try
+        {
+            generateFile();
+        }
+        catch (Exception ex)
+        {
+            AdminQoLPlugin.Log.LogWarning($"Failed to create {Path.GetFileName(path)}: {ex.Message}");
         }
     }
 

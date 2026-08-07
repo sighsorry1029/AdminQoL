@@ -124,7 +124,6 @@ internal sealed class ManualClickForwarder : MonoBehaviour
         }
 
         _lastDispatchFrame = Time.frameCount;
-        ConsolePanelModule.Diagnostic($"manual click dispatched on '{gameObject.name}' at {mousePosition}");
         _onClick();
     }
 }

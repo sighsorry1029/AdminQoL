@@ -10,10 +10,7 @@ internal static class JewelcraftingItemSetIntegration
 {
     private const string AssemblyName = "Jewelcrafting";
     private static bool _warnedMissing;
-    private static Assembly? _assembly;
-    private static Type? _apiType;
     private static Type? _gemInfoType;
-    private static Type? _gemStoneSetupType;
     private static MethodInfo? _setGemsMethod;
     private static MethodInfo? _setSocketsLockMethod;
     private static MethodInfo? _setSocketSlotsLockMethod;
@@ -21,16 +18,16 @@ internal static class JewelcraftingItemSetIntegration
 
     internal static void Apply(string setName, string prefabName, ItemDrop.ItemData itemData, YamlJewelcraftingItem config)
     {
-        if (!Resolve())
-        {
-            LogMissingOnce("Jewelcrafting is not loaded; skipped jewelcrafting block.");
-            return;
-        }
-
         try
         {
+            if (!Resolve(config))
+            {
+                LogMissingOnce("Jewelcrafting is not loaded or does not expose the required itemset APIs; skipped jewelcrafting block.");
+                return;
+            }
+
             IList gems = CreateGemInfoList(setName, prefabName, config.Sockets);
-            bool applied = (bool)(_setGemsMethod?.Invoke(null, new object[] { itemData, gems }) ?? false);
+            bool applied = (bool)(_setGemsMethod!.Invoke(null, new object[] { itemData, gems }) ?? false);
             if (!applied)
             {
                 AdminQoLPlugin.Log.LogWarning($"Itemset '{setName}' could not apply Jewelcrafting sockets to '{prefabName}' because the item is not socketable.");
@@ -39,12 +36,12 @@ internal static class JewelcraftingItemSetIntegration
 
             if (config.SocketsLocked.HasValue)
             {
-                _setSocketsLockMethod?.Invoke(null, new object[] { itemData, config.SocketsLocked.Value });
+                _setSocketsLockMethod!.Invoke(null, new object[] { itemData, config.SocketsLocked.Value });
             }
 
             if (config.SocketSlotsLocked.HasValue)
             {
-                _setSocketSlotsLockMethod?.Invoke(null, new object[] { itemData, config.SocketSlotsLocked.Value });
+                _setSocketSlotsLockMethod!.Invoke(null, new object[] { itemData, config.SocketSlotsLocked.Value });
             }
         }
         catch (Exception ex)
@@ -53,28 +50,35 @@ internal static class JewelcraftingItemSetIntegration
         }
     }
 
-    private static bool Resolve()
+    private static bool Resolve(YamlJewelcraftingItem config)
     {
-        if (_setGemsMethod != null && _gemInfoType != null)
+        if (_setGemsMethod != null &&
+            _gemInfoType != null &&
+            (!config.SocketsLocked.HasValue || _setSocketsLockMethod != null) &&
+            (!config.SocketSlotsLocked.HasValue || _setSocketSlotsLockMethod != null))
         {
             return true;
         }
 
-        _assembly = OptionalModReflection.FindAssembly(AssemblyName);
-        if (_assembly == null)
+        Assembly? assembly = OptionalModReflection.FindAssembly(AssemblyName);
+        if (assembly == null)
         {
             return false;
         }
 
-        _apiType = OptionalModReflection.GetType(_assembly, "Jewelcrafting.API");
-        _gemInfoType = OptionalModReflection.GetType(_assembly, "Jewelcrafting.API+GemInfo");
-        _gemStoneSetupType = OptionalModReflection.GetType(_assembly, "Jewelcrafting.GemStoneSetup");
-        _setGemsMethod = OptionalModReflection.GetPublicStaticMethod(_apiType, "SetGems");
-        _setSocketsLockMethod = OptionalModReflection.GetPublicStaticMethod(_apiType, "SetSocketsLock");
-        _setSocketSlotsLockMethod = OptionalModReflection.GetPublicStaticMethod(_apiType, "SetSocketSlotsLock");
-        _gemsField = OptionalModReflection.GetPublicStaticField(_gemStoneSetupType, "Gems");
+        Type? apiType = OptionalModReflection.GetType(assembly, "Jewelcrafting.API");
+        Type? gemStoneSetupType = OptionalModReflection.GetType(assembly, "Jewelcrafting.GemStoneSetup");
+        _gemInfoType = OptionalModReflection.GetType(assembly, "Jewelcrafting.API+GemInfo");
+        _setGemsMethod = OptionalModReflection.GetPublicStaticMethod(apiType, "SetGems", 2);
+        _setSocketsLockMethod = OptionalModReflection.GetPublicStaticMethod(apiType, "SetSocketsLock", 2);
+        _setSocketSlotsLockMethod = OptionalModReflection.GetPublicStaticMethod(apiType, "SetSocketSlotsLock", 2);
+        _gemsField = OptionalModReflection.GetPublicStaticField(gemStoneSetupType, "Gems");
 
-        return _apiType != null && _gemInfoType != null && _setGemsMethod != null;
+        return apiType != null &&
+               _gemInfoType != null &&
+               _setGemsMethod != null &&
+               (!config.SocketsLocked.HasValue || _setSocketsLockMethod != null) &&
+               (!config.SocketSlotsLocked.HasValue || _setSocketSlotsLockMethod != null);
     }
 
     private static IList CreateGemInfoList(string setName, string prefabName, IEnumerable<string> socketTokens)

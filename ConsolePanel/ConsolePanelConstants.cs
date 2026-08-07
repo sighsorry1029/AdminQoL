@@ -38,6 +38,5 @@ internal static class ConsolePanelLayout
     internal const float VirtualCommandSpacing = 4f;
     internal const int VirtualCommandLookBehindRows = 2;
     internal const int VirtualCommandLookAheadRows = 6;
-    internal const int CommandPreviewCount = 5;
     internal const int ManualClickSuppressionFrames = 3;
 }

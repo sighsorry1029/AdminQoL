@@ -132,15 +132,6 @@ internal sealed class KnowledgeTargetIndex
             : Enumerable.Empty<Piece>();
     }
 
-    internal static bool MatchesPrefabName(string input, string? candidate)
-    {
-        string inputKey = NormalizePrefabName(input);
-        string candidateKey = NormalizePrefabName(candidate);
-        return inputKey.Length > 0
-               && candidateKey.Length > 0
-               && string.Equals(inputKey, candidateKey, StringComparison.OrdinalIgnoreCase);
-    }
-
     private static KnowledgeTargetIndex Build()
     {
         ObjectDB? objectDb = ObjectDB.instance;
@@ -162,12 +153,13 @@ internal sealed class KnowledgeTargetIndex
             .Where(station => station != null)
             .ToList();
         List<Piece> pieces = new();
+        HashSet<Piece> seenPieces = new();
         foreach (PieceTable pieceTable in Resources.FindObjectsOfTypeAll<PieceTable>())
         {
             foreach (GameObject pieceObject in pieceTable.m_pieces)
             {
                 Piece? piece = pieceObject != null ? pieceObject.GetComponent<Piece>() : null;
-                if (piece != null)
+                if (piece != null && seenPieces.Add(piece))
                 {
                     pieces.Add(piece);
                 }

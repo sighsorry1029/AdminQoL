@@ -11,15 +11,9 @@ internal static class EpicLootItemSetIntegration
 {
     private const string AssemblyName = "EpicLoot";
     private static bool _warnedMissing;
-    private static Assembly? _assembly;
-    private static Type? _epicLootType;
     private static Type? _itemRarityType;
     private static Type? _magicItemType;
     private static Type? _magicItemEffectType;
-    private static Type? _magicItemEffectDefinitionsType;
-    private static Type? _lootRollerType;
-    private static Type? _itemDataExtensionsType;
-    private static Type? _uniqueLegendaryHelperType;
     private static MethodInfo? _canBeMagicItemMethod;
     private static MethodInfo? _rollMagicItemMethod;
     private static MethodInfo? _rollEffectMethod;
@@ -39,15 +33,15 @@ internal static class EpicLootItemSetIntegration
 
     internal static void Apply(string setName, string prefabName, ItemDrop.ItemData itemData, YamlEpicLootItem config)
     {
-        if (!Resolve())
-        {
-            LogMissingOnce("EpicLoot is not loaded; skipped epicLoot block.");
-            return;
-        }
-
         try
         {
-            if (_canBeMagicItemMethod != null && !((bool)_canBeMagicItemMethod.Invoke(null, new object[] { itemData })!))
+            if (!Resolve(config))
+            {
+                LogMissingOnce("EpicLoot is not loaded or does not expose the required itemset APIs; skipped epicLoot block.");
+                return;
+            }
+
+            if (!((bool)_canBeMagicItemMethod!.Invoke(null, new object[] { itemData })!))
             {
                 AdminQoLPlugin.Log.LogWarning($"Itemset '{setName}' could not apply EpicLoot data to '{prefabName}' because EpicLoot does not allow this item as a magic item.");
                 return;
@@ -56,7 +50,7 @@ internal static class EpicLootItemSetIntegration
             object rarity = ChooseRarity(config);
             object magicItem = ShouldUseEpicLootRoller(config) ? RollMagicItem(itemData, rarity, config) : BuildMagicItem(itemData, rarity, config, setName, prefabName);
             ApplyMagicItemFields(magicItem, config, setName, prefabName);
-            _saveMagicItemMethod?.Invoke(null, new[] { itemData, magicItem });
+            _saveMagicItemMethod!.Invoke(null, new[] { itemData, magicItem });
             _initializeMagicItemMethod?.Invoke(null, new[] { itemData });
         }
         catch (Exception ex)
@@ -65,47 +59,93 @@ internal static class EpicLootItemSetIntegration
         }
     }
 
-    private static bool Resolve()
+    private static bool Resolve(YamlEpicLootItem config)
     {
-        if (_magicItemType != null && _saveMagicItemMethod != null)
+        if (HasRequiredApi(config))
         {
             return true;
         }
 
-        _assembly = OptionalModReflection.FindAssembly(AssemblyName);
-        if (_assembly == null)
+        Assembly? assembly = OptionalModReflection.FindAssembly(AssemblyName);
+        if (assembly == null)
         {
             return false;
         }
 
-        _epicLootType = OptionalModReflection.GetType(_assembly, "EpicLoot.EpicLoot");
-        _itemRarityType = OptionalModReflection.GetType(_assembly, "EpicLoot.ItemRarity");
-        _magicItemType = OptionalModReflection.GetType(_assembly, "EpicLoot.MagicItem");
-        _magicItemEffectType = OptionalModReflection.GetType(_assembly, "EpicLoot.MagicItemEffect");
-        _magicItemEffectDefinitionsType = OptionalModReflection.GetType(_assembly, "EpicLoot.MagicItemEffectDefinitions");
-        _lootRollerType = OptionalModReflection.GetType(_assembly, "EpicLoot.LootRoller");
-        _itemDataExtensionsType = OptionalModReflection.GetType(_assembly, "EpicLoot.ItemDataExtensions");
-        _uniqueLegendaryHelperType = OptionalModReflection.GetType(_assembly, "EpicLoot.LegendarySystem.UniqueLegendaryHelper");
-        _canBeMagicItemMethod = OptionalModReflection.GetPublicStaticMethod(_epicLootType, "CanBeMagicItem");
-        _rollMagicItemMethod = _lootRollerType?.GetMethods(OptionalModReflection.PublicStatic)
-            .FirstOrDefault(method => method.Name == "RollMagicItem" && method.GetParameters().Length == 4 && method.GetParameters()[0].ParameterType == _itemRarityType);
-        _rollEffectMethod = _lootRollerType?.GetMethods(OptionalModReflection.PublicStatic)
-            .FirstOrDefault(method => method.Name == "RollEffect" && method.GetParameters().Length == 4);
-        _getAvailableEffectsMethod = OptionalModReflection.GetPublicStaticMethod(_magicItemEffectDefinitionsType, "GetAvailableEffects");
-        _getEffectDefinitionMethod = OptionalModReflection.GetPublicStaticMethod(_magicItemEffectDefinitionsType, "Get");
-        _saveMagicItemMethod = OptionalModReflection.GetPublicStaticMethod(_itemDataExtensionsType, "SaveMagicItem");
-        _initializeMagicItemMethod = _lootRollerType?.GetMethod("InitializeMagicItem", OptionalModReflection.NonPublicStatic);
-        _tryGetLegendaryInfoMethod = OptionalModReflection.GetPublicStaticMethod(_uniqueLegendaryHelperType, "TryGetLegendaryInfo");
-        _tryGetLegendarySetInfoMethod = OptionalModReflection.GetPublicStaticMethod(_uniqueLegendaryHelperType, "TryGetLegendarySetInfo");
-        _getSetForLegendaryItemMethod = OptionalModReflection.GetPublicStaticMethod(_uniqueLegendaryHelperType, "GetSetForLegendaryItem");
-        _allDefinitionsField = OptionalModReflection.GetPublicStaticField(_magicItemEffectDefinitionsType, "AllDefinitions");
-        _legendaryInfoDictionaryField = OptionalModReflection.GetPublicStaticField(_uniqueLegendaryHelperType, "LegendaryInfo");
-        _mythicInfoDictionaryField = OptionalModReflection.GetPublicStaticField(_uniqueLegendaryHelperType, "MythicInfo");
-        _cheatForceLegendaryField = OptionalModReflection.GetPublicStaticField(_lootRollerType, "CheatForceLegendary");
-        _cheatForceMythicField = OptionalModReflection.GetPublicStaticField(_lootRollerType, "CheatForceMythic");
-        _cheatDisableGatingField = OptionalModReflection.GetPublicStaticField(_lootRollerType, "CheatDisableGating");
+        Type? epicLootType = OptionalModReflection.GetType(assembly, "EpicLoot.EpicLoot");
+        Type? magicItemEffectDefinitionsType = OptionalModReflection.GetType(assembly, "EpicLoot.MagicItemEffectDefinitions");
+        Type? lootRollerType = OptionalModReflection.GetType(assembly, "EpicLoot.LootRoller");
+        Type? itemDataExtensionsType = OptionalModReflection.GetType(assembly, "EpicLoot.ItemDataExtensions");
+        Type? uniqueLegendaryHelperType = OptionalModReflection.GetType(assembly, "EpicLoot.LegendarySystem.UniqueLegendaryHelper");
+        _itemRarityType = OptionalModReflection.GetType(assembly, "EpicLoot.ItemRarity");
+        _magicItemType = OptionalModReflection.GetType(assembly, "EpicLoot.MagicItem");
+        _magicItemEffectType = OptionalModReflection.GetType(assembly, "EpicLoot.MagicItemEffect");
+        _canBeMagicItemMethod = OptionalModReflection.GetPublicStaticMethod(epicLootType, "CanBeMagicItem", 1);
+        _rollMagicItemMethod = OptionalModReflection.GetPublicStaticMethod(lootRollerType, "RollMagicItem", 4, _itemRarityType);
+        _rollEffectMethod = OptionalModReflection.GetPublicStaticMethod(lootRollerType, "RollEffect", 4);
+        _getAvailableEffectsMethod = OptionalModReflection.GetPublicStaticMethod(magicItemEffectDefinitionsType, "GetAvailableEffects", 6);
+        _getEffectDefinitionMethod = OptionalModReflection.GetPublicStaticMethod(magicItemEffectDefinitionsType, "Get", 1);
+        _saveMagicItemMethod = OptionalModReflection.GetPublicStaticMethod(itemDataExtensionsType, "SaveMagicItem", 2);
+        _initializeMagicItemMethod = OptionalModReflection.GetNonPublicStaticMethod(lootRollerType, "InitializeMagicItem", 1);
+        _tryGetLegendaryInfoMethod = OptionalModReflection.GetPublicStaticMethod(uniqueLegendaryHelperType, "TryGetLegendaryInfo", 2);
+        _tryGetLegendarySetInfoMethod = OptionalModReflection.GetPublicStaticMethod(uniqueLegendaryHelperType, "TryGetLegendarySetInfo", 3);
+        _getSetForLegendaryItemMethod = OptionalModReflection.GetPublicStaticMethod(uniqueLegendaryHelperType, "GetSetForLegendaryItem", 1);
+        _allDefinitionsField = OptionalModReflection.GetPublicStaticField(magicItemEffectDefinitionsType, "AllDefinitions");
+        _legendaryInfoDictionaryField = OptionalModReflection.GetPublicStaticField(uniqueLegendaryHelperType, "LegendaryInfo");
+        _mythicInfoDictionaryField = OptionalModReflection.GetPublicStaticField(uniqueLegendaryHelperType, "MythicInfo");
+        _cheatForceLegendaryField = OptionalModReflection.GetPublicStaticField(lootRollerType, "CheatForceLegendary");
+        _cheatForceMythicField = OptionalModReflection.GetPublicStaticField(lootRollerType, "CheatForceMythic");
+        _cheatDisableGatingField = OptionalModReflection.GetPublicStaticField(lootRollerType, "CheatDisableGating");
 
-        return _itemRarityType != null && _magicItemType != null && _magicItemEffectType != null && _saveMagicItemMethod != null;
+        return HasRequiredApi(config);
+    }
+
+    private static bool HasRequiredApi(YamlEpicLootItem config)
+    {
+        if (_itemRarityType == null ||
+            _magicItemType == null ||
+            _magicItemEffectType == null ||
+            _canBeMagicItemMethod == null ||
+            _saveMagicItemMethod == null ||
+            _magicItemType.GetConstructor(Type.EmptyTypes) == null ||
+            _magicItemEffectType.GetConstructor(new[] { typeof(string), typeof(float) }) == null)
+        {
+            return false;
+        }
+
+        string[] requiredMagicItemFields =
+        {
+            "Rarity",
+            "Effects",
+            "LegendaryID",
+            "SetID",
+            "DisplayName",
+            "TypeNameOverride",
+            "IsUnidentified",
+            "AugmentedEffectIndices"
+        };
+        if (requiredMagicItemFields.Any(fieldName => _magicItemType.GetField(fieldName, OptionalModReflection.PublicInstance) == null))
+        {
+            return false;
+        }
+
+        if (ShouldUseEpicLootRoller(config))
+        {
+            return _rollMagicItemMethod != null &&
+                   (string.IsNullOrWhiteSpace(config.LegendaryId) ||
+                    _cheatForceLegendaryField != null && _cheatForceMythicField != null && _cheatDisableGatingField != null);
+        }
+
+        bool hasRandomEffect = config.Effects.Any(effect =>
+            string.Equals(effect.Type?.Trim(), "random", StringComparison.OrdinalIgnoreCase));
+        bool hasExactEffect = config.Effects.Any(effect =>
+            !string.Equals(effect.Type?.Trim(), "random", StringComparison.OrdinalIgnoreCase));
+        bool needsRandomFill = config.EffectCount.HasValue && config.EffectCount.Value > config.Effects.Count;
+        bool needsRolledValue = config.Effects.Any(effect => ShouldRollEffectValue(effect.Value));
+
+        return (!hasExactEffect || (_getEffectDefinitionMethod != null && _allDefinitionsField != null)) &&
+               (!(hasRandomEffect || needsRandomFill) || _getAvailableEffectsMethod != null) &&
+               (!(needsRandomFill || needsRolledValue) || _rollEffectMethod != null);
     }
 
     private static bool ShouldUseEpicLootRoller(YamlEpicLootItem config)

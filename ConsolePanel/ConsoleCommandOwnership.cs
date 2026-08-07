@@ -19,8 +19,6 @@ internal static class ConsoleCommandOwnership
     };
     private static int _terminalInitDepth;
 
-    internal static int Version { get; private set; }
-
     internal static void EnterTerminalInit()
     {
         _terminalInitDepth++;
@@ -29,11 +27,6 @@ internal static class ConsoleCommandOwnership
     internal static void ExitTerminalInit()
     {
         _terminalInitDepth = Mathf.Max(0, _terminalInitDepth - 1);
-    }
-
-    internal static void MarkDirty()
-    {
-        Version++;
     }
 
     internal static void Record(global::Terminal.ConsoleCommand command)
@@ -48,8 +41,6 @@ internal static class ConsoleCommandOwnership
         {
             Owners[command.Command] = owner;
         }
-
-        Version++;
     }
 
     internal static string GetOwner(string commandName)

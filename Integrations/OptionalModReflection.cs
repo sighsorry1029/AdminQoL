@@ -21,9 +21,14 @@ internal static class OptionalModReflection
         return assembly?.GetType(typeName);
     }
 
-    internal static MethodInfo? GetPublicStaticMethod(Type? type, string methodName)
+    internal static MethodInfo? GetPublicStaticMethod(Type? type, string methodName, int parameterCount, Type? firstParameterType = null)
     {
-        return type?.GetMethod(methodName, PublicStatic);
+        return GetUniqueMethod(type, methodName, parameterCount, PublicStatic, firstParameterType);
+    }
+
+    internal static MethodInfo? GetNonPublicStaticMethod(Type? type, string methodName, int parameterCount)
+    {
+        return GetUniqueMethod(type, methodName, parameterCount, NonPublicStatic, null);
     }
 
     internal static FieldInfo? GetPublicStaticField(Type? type, string fieldName)
@@ -34,5 +39,21 @@ internal static class OptionalModReflection
     internal static Exception UnwrapInvocation(Exception ex)
     {
         return ex is TargetInvocationException { InnerException: { } inner } ? inner : ex;
+    }
+
+    private static MethodInfo? GetUniqueMethod(Type? type, string methodName, int parameterCount, BindingFlags bindingFlags, Type? firstParameterType)
+    {
+        if (type == null)
+        {
+            return null;
+        }
+
+        MethodInfo[] matches = type.GetMethods(bindingFlags)
+            .Where(method => string.Equals(method.Name, methodName, StringComparison.Ordinal) &&
+                             method.GetParameters().Length == parameterCount &&
+                             (firstParameterType == null ||
+                              parameterCount > 0 && method.GetParameters()[0].ParameterType == firstParameterType))
+            .ToArray();
+        return matches.Length == 1 ? matches[0] : null;
     }
 }

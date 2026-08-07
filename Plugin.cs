@@ -25,7 +25,7 @@ internal static class AdminQoLConfigSections
 public class AdminQoLPlugin : BaseUnityPlugin
 {
     internal const string ModName = "AdminQoL";
-    internal const string ModVersion = "1.0.7";
+    internal const string ModVersion = "1.0.8";
     internal const string Author = "sighsorry";
     internal const string ModGUID = $"{Author}.{ModName}";
 
@@ -45,11 +45,6 @@ public class AdminQoLPlugin : BaseUnityPlugin
 
     private static FileSystemWatcher? _configWatcher;
     private static FileSystemWatcher? _itemSetWatcher;
-    private static readonly object ReloadLock = new();
-    private static DateTime _lastConfigReloadTime;
-    private static DateTime _lastItemSetReloadTime;
-
-    private static readonly TimeSpan ReloadDebounce = TimeSpan.FromSeconds(1);
     private const string AdminProbePrefix = "adminqol_admintest_";
     private const float AdminProbeRetrySeconds = 5f;
     private const float AdminProbeTimeoutSeconds = 3f;
@@ -65,6 +60,8 @@ public class AdminQoLPlugin : BaseUnityPlugin
 
     public void Awake()
     {
+        ResetServerAdminProbe();
+
         bool saveOnSet = Config.SaveOnConfigSet;
         Config.SaveOnConfigSet = false;
         try
@@ -98,14 +95,20 @@ public class AdminQoLPlugin : BaseUnityPlugin
 
     private void OnDestroy()
     {
-        LightweightXRayModule.Shutdown();
-        ConsolePanelModule.Shutdown();
-        _configWatcher?.Dispose();
-        _itemSetWatcher?.Dispose();
+        FileSystemWatcher? configWatcher = _configWatcher;
+        FileSystemWatcher? itemSetWatcher = _itemSetWatcher;
         _configWatcher = null;
         _itemSetWatcher = null;
-        Config.Save();
-        Harmony.UnpatchSelf();
+
+        RunCleanup(() => configWatcher?.Dispose(), "dispose the configuration watcher");
+        RunCleanup(() => itemSetWatcher?.Dispose(), "dispose the itemset watcher");
+        RunCleanup(LightweightXRayModule.Shutdown, "shut down prefab profiling");
+        RunCleanup(ConsolePanelModule.Shutdown, "shut down the console panel");
+        RunCleanup(CustomItemSetManager.Shutdown, "restore YAML itemsets");
+        RunCleanup(Config.Save, "save the configuration");
+        KnowledgeTargetIndex.Invalidate();
+        ResetServerAdminProbe();
+        RunCleanup(Harmony.UnpatchSelf, "remove Harmony patches");
     }
 
     private void Update()
@@ -147,43 +150,40 @@ public class AdminQoLPlugin : BaseUnityPlugin
         };
         _itemSetWatcher.Changed += ReloadItemSetsAfterFileChange;
         _itemSetWatcher.Created += ReloadItemSetsAfterFileChange;
+        _itemSetWatcher.Deleted += ReloadItemSetsAfterFileChange;
         _itemSetWatcher.Renamed += ReloadItemSetsAfterFileChange;
     }
 
     private void ReloadConfigAfterFileChange(object sender, FileSystemEventArgs e)
     {
-        lock (ReloadLock)
+        bool saveOnSet = Config.SaveOnConfigSet;
+        Config.SaveOnConfigSet = false;
+        try
         {
-            DateTime now = DateTime.Now;
-            if (now - _lastConfigReloadTime < ReloadDebounce)
-            {
-                return;
-            }
-
-            _lastConfigReloadTime = now;
-
-            try
-            {
-                Config.Reload();
-                Log.LogInfo("Configuration reloaded.");
-            }
-            catch (Exception ex)
-            {
-                Log.LogError($"Failed to reload configuration: {ex.Message}");
-            }
+            Config.Reload();
+            CustomItemSetManager.Reload();
+            Log.LogInfo("Configuration reloaded.");
+        }
+        catch (Exception ex)
+        {
+            Log.LogError($"Failed to reload configuration: {ex.Message}");
+        }
+        finally
+        {
+            Config.SaveOnConfigSet = saveOnSet;
         }
     }
 
     private void ReloadItemSetsAfterFileChange(object sender, FileSystemEventArgs e)
     {
-        DateTime now = DateTime.Now;
-        if (now - _lastItemSetReloadTime < ReloadDebounce)
+        try
         {
-            return;
+            CustomItemSetManager.Reload();
         }
-
-        CustomItemSetManager.Reload();
-        _lastItemSetReloadTime = now;
+        catch (Exception ex)
+        {
+            Log.LogError($"Failed to reload YAML itemsets after '{e.ChangeType}': {ex.Message}");
+        }
     }
 
     internal static bool ShouldSuppressUnlockNotifications()
@@ -257,12 +257,13 @@ public class AdminQoLPlugin : BaseUnityPlugin
         }
 
         UpdateServerAdminProbeState();
-        if (_adminProbeVerified == true)
+        if (_adminProbeVerified == true && !string.IsNullOrWhiteSpace(_adminProbeToken))
         {
+            StartServerAdminProbe();
             return true;
         }
 
-        StartServerAdminProbe(force: false);
+        StartServerAdminProbe();
         return false;
     }
 
@@ -339,9 +340,7 @@ public class AdminQoLPlugin : BaseUnityPlugin
 
         if (string.Equals(text, "You are not admin", StringComparison.Ordinal))
         {
-            _adminProbePending = false;
-            _adminProbeVerified = false;
-            _adminProbeNextTime = Time.realtimeSinceStartup + AdminProbeRetrySeconds;
+            MarkServerAdminProbeFailure();
             return true;
         }
 
@@ -357,10 +356,7 @@ public class AdminQoLPlugin : BaseUnityPlugin
         }
 
         UpdateServerAdminProbeState();
-        if (_adminProbeVerified == null)
-        {
-            StartServerAdminProbe(force: false);
-        }
+        StartServerAdminProbe();
     }
 
     private static void UpdateServerAdminProbeState()
@@ -377,13 +373,11 @@ public class AdminQoLPlugin : BaseUnityPlugin
 
         if (_adminProbePending && Time.realtimeSinceStartup > _adminProbeDeadline)
         {
-            _adminProbePending = false;
-            _adminProbeVerified = false;
-            _adminProbeNextTime = Time.realtimeSinceStartup + AdminProbeRetrySeconds;
+            MarkServerAdminProbeFailure();
         }
     }
 
-    private static void StartServerAdminProbe(bool force)
+    private static void StartServerAdminProbe()
     {
         ZNet? znet = ZNet.instance;
         if (znet == null || znet.IsServer())
@@ -398,7 +392,7 @@ public class AdminQoLPlugin : BaseUnityPlugin
         }
 
         float now = Time.realtimeSinceStartup;
-        if (!force && now < _adminProbeNextTime)
+        if (now < _adminProbeNextTime)
         {
             return;
         }
@@ -412,9 +406,7 @@ public class AdminQoLPlugin : BaseUnityPlugin
         }
         catch (Exception ex)
         {
-            _adminProbePending = false;
-            _adminProbeVerified = false;
-            _adminProbeNextTime = Time.realtimeSinceStartup + AdminProbeRetrySeconds;
+            MarkServerAdminProbeFailure();
             Log.LogDebug($"Admin probe failed: {ex.Message}");
         }
     }
@@ -423,8 +415,18 @@ public class AdminQoLPlugin : BaseUnityPlugin
     {
         _adminProbeZNet = znet;
         _adminProbePlayerId = GetLocalPlayerId();
+        _adminProbeToken = _adminProbePlayerId > 0
+            ? AdminProbePrefix + _adminProbePlayerId.ToString(CultureInfo.InvariantCulture)
+            : "";
         _adminProbePending = false;
         _adminProbeVerified = true;
+        _adminProbeNextTime = Time.realtimeSinceStartup + AdminProbeRetrySeconds;
+    }
+
+    private static void MarkServerAdminProbeFailure()
+    {
+        _adminProbePending = false;
+        _adminProbeVerified = false;
         _adminProbeNextTime = Time.realtimeSinceStartup + AdminProbeRetrySeconds;
     }
 
@@ -451,6 +453,18 @@ public class AdminQoLPlugin : BaseUnityPlugin
 
         Player localPlayer = Player.m_localPlayer;
         return localPlayer != null ? localPlayer.GetPlayerID() : 0L;
+    }
+
+    private static void RunCleanup(Action cleanup, string description)
+    {
+        try
+        {
+            cleanup();
+        }
+        catch (Exception ex)
+        {
+            Log.LogError($"Failed to {description}: {ex.Message}");
+        }
     }
 }
 

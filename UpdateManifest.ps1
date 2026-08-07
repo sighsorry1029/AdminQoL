@@ -25,7 +25,7 @@ if (-not [regex]::IsMatch($content, $pattern)) {
 }
 
 $replacement = '${prefix}' + $versionString + '${suffix}'
-$updated = [regex]::Replace($content, $pattern, $replacement, 1)
+$updated = ([regex]::new($pattern)).Replace($content, $replacement, 1)
 $verified = $updated | ConvertFrom-Json
 if ([string]$verified.version_number -ne $versionString) {
     throw "Failed to verify manifest version '$versionString'."
