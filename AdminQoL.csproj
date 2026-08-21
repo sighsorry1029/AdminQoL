@@ -128,6 +128,7 @@
         <Compile Include="ItemSets\ItemSetModels.cs"/>
         <Compile Include="LightweightXRay\LightweightXRayModule.cs"/>
         <Compile Include="LightweightXRay\TargetInspector.cs"/>
+        <Compile Include="LightweightXRay\ZoneSaviorCreatorLookup.cs"/>
         <Compile Include="ConsolePanel\ConsoleCommandOwnership.cs"/>
         <Compile Include="ConsolePanel\ConsoleCommandCatalog.cs"/>
         <Compile Include="ConsolePanel\ConsolePanelConstants.cs"/>

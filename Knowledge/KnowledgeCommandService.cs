@@ -160,10 +160,13 @@ internal static class KnowledgeCommandService
         Dictionary<string, int> knownStations = KnownStations(player);
         if (learn)
         {
-            int before = knownStations.TryGetValue(station.m_name, out int knownLevel) ? knownLevel : 0;
-            player.AddKnownStation(station);
-            int after = knownStations.TryGetValue(station.m_name, out int newLevel) ? newLevel : 0;
-            return after > before ? 1 : 0;
+            if (knownStations.TryGetValue(station.m_name, out int knownLevel) && knownLevel >= 1)
+            {
+                return 0;
+            }
+
+            knownStations[station.m_name] = 1;
+            return 1;
         }
 
         return knownStations.Remove(station.m_name) ? 1 : 0;

@@ -85,6 +85,12 @@ internal static class TargetInspector
             creatorName = zdo.GetString(ZDOVars.s_creatorName, string.Empty);
         }
 
+        if (string.IsNullOrWhiteSpace(creatorName) &&
+            ZoneSaviorCreatorLookup.TryResolve(creatorId, out string resolvedName))
+        {
+            creatorName = resolvedName;
+        }
+
         string numericId = creatorId.ToString(CultureInfo.InvariantCulture);
         return string.IsNullOrWhiteSpace(creatorName) ? $"Unknown ({numericId})" : $"{creatorName} ({numericId})";
     }
