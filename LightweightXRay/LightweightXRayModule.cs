@@ -97,6 +97,8 @@ internal static class LightweightXRayModule
             _sessionPlayer = player;
         }
 
+        ZoneSaviorCreatorLookup.Update();
+
         if (IsInputBlocked() || !IsDisplayRequested())
         {
             ClearCurrentTarget();
@@ -330,6 +332,7 @@ internal static class LightweightXRayModule
 
     private static void ResetSession()
     {
+        ZoneSaviorCreatorLookup.ResetSession();
         ClearCurrentTarget();
         _sessionZNet = null;
         _sessionPlayer = null;

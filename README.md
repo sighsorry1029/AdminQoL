@@ -35,7 +35,7 @@ Example of calling in built-in sets. Use command `adminqol_clearinventory` to cl
 - Optional YAML item metadata for Jewelcrafting sockets and EpicLoot magic items when those mods are loaded.
 - EpicLoot set bonuses remain defined by EpicLoot `legendaries.json`; AdminQoL only marks itemset items with the matching EpicLoot IDs.
 - Adds a ConsolePanel command browser to Valheim's F5 console, with command grouping, search, numbered favorite profiles, and F6 show/hide.
-- Adds an admin-gated, read-only Prefab Profiling overlay for inspecting the currently hovered local object. G toggles the overlay and H copies the cached snapshot by default.
+- Adds an admin-gated, read-only Prefab Profiling overlay for inspecting the currently hovered local object. G toggles the overlay and H copies the cached snapshot by default. A compatible ZoneSavior server can optionally resolve cached creator names; without it, unresolved creators remain `Unknown`.
 - Does not use ServerSync. This is intentionally a client/admin utility.
 
 ## Config
