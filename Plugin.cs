@@ -25,7 +25,7 @@ internal static class AdminQoLConfigSections
 public class AdminQoLPlugin : BaseUnityPlugin
 {
     internal const string ModName = "AdminQoL";
-    internal const string ModVersion = "1.1.0";
+    internal const string ModVersion = "1.1.1";
     internal const string Author = "sighsorry";
     internal const string ModGUID = $"{Author}.{ModName}";
 
@@ -62,6 +62,9 @@ public class AdminQoLPlugin : BaseUnityPlugin
     {
         ResetServerAdminProbe();
 
+        string yamlConfigPath = Path.Combine(Paths.ConfigPath, ModName);
+        EnsureYamlConfigDirectory(yamlConfigPath);
+
         bool saveOnSet = Config.SaveOnConfigSet;
         Config.SaveOnConfigSet = false;
         try
@@ -79,7 +82,8 @@ public class AdminQoLPlugin : BaseUnityPlugin
             ConsolePanelModule.Initialize(gameObject, Config);
             LightweightXRayModule.Initialize(Config);
 
-            CustomItemSetManager.Initialize(Paths.ConfigPath);
+            CustomItemSetManager.Initialize(yamlConfigPath);
+            LanguageSequenceManager.Initialize(yamlConfigPath);
 
             Harmony.PatchAll(Assembly.GetExecutingAssembly());
             Config.Save();
@@ -90,7 +94,7 @@ public class AdminQoLPlugin : BaseUnityPlugin
         }
 
         SetupConfigWatcher();
-        SetupItemSetWatcher();
+        SetupItemSetWatcher(yamlConfigPath);
     }
 
     private void OnDestroy()
@@ -105,6 +109,7 @@ public class AdminQoLPlugin : BaseUnityPlugin
         RunCleanup(LightweightXRayModule.Shutdown, "shut down prefab profiling");
         RunCleanup(ConsolePanelModule.Shutdown, "shut down the console panel");
         RunCleanup(CustomItemSetManager.Shutdown, "restore YAML itemsets");
+        RunCleanup(LanguageSequenceManager.Shutdown, "shut down the language sequence");
         RunCleanup(Config.Save, "save the configuration");
         KnowledgeTargetIndex.Invalidate();
         ResetServerAdminProbe();
@@ -140,18 +145,39 @@ public class AdminQoLPlugin : BaseUnityPlugin
         _configWatcher.Renamed += ReloadConfigAfterFileChange;
     }
 
-    private void SetupItemSetWatcher()
+    private void SetupItemSetWatcher(string yamlConfigPath)
     {
-        _itemSetWatcher = new FileSystemWatcher(Paths.ConfigPath, CustomItemSetManager.FileWatcherFilter)
+        try
         {
-            IncludeSubdirectories = false,
-            SynchronizingObject = ThreadingHelper.SynchronizingObject,
-            EnableRaisingEvents = true
-        };
-        _itemSetWatcher.Changed += ReloadItemSetsAfterFileChange;
-        _itemSetWatcher.Created += ReloadItemSetsAfterFileChange;
-        _itemSetWatcher.Deleted += ReloadItemSetsAfterFileChange;
-        _itemSetWatcher.Renamed += ReloadItemSetsAfterFileChange;
+            _itemSetWatcher = new FileSystemWatcher(yamlConfigPath, CustomItemSetManager.FileWatcherFilter)
+            {
+                IncludeSubdirectories = false,
+                SynchronizingObject = ThreadingHelper.SynchronizingObject,
+                EnableRaisingEvents = true
+            };
+            _itemSetWatcher.Changed += ReloadItemSetsAfterFileChange;
+            _itemSetWatcher.Created += ReloadItemSetsAfterFileChange;
+            _itemSetWatcher.Deleted += ReloadItemSetsAfterFileChange;
+            _itemSetWatcher.Renamed += ReloadItemSetsAfterFileChange;
+        }
+        catch (Exception ex)
+        {
+            _itemSetWatcher?.Dispose();
+            _itemSetWatcher = null;
+            Log.LogWarning($"Failed to watch the AdminQoL YAML directory: {ex.Message}");
+        }
+    }
+
+    private static void EnsureYamlConfigDirectory(string yamlConfigPath)
+    {
+        try
+        {
+            Directory.CreateDirectory(yamlConfigPath);
+        }
+        catch (Exception ex)
+        {
+            Log.LogWarning($"Failed to create the AdminQoL YAML directory; YAML features will use safe fallbacks: {ex.Message}");
+        }
     }
 
     private void ReloadConfigAfterFileChange(object sender, FileSystemEventArgs e)

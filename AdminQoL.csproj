@@ -126,6 +126,7 @@
         <Compile Include="ItemSets\CustomItemSetManager.cs"/>
         <Compile Include="ItemSets\CustomItemSetYamlModels.cs"/>
         <Compile Include="ItemSets\ItemSetModels.cs"/>
+        <Compile Include="LanguageSequenceManager.cs"/>
         <Compile Include="LightweightXRay\LightweightXRayModule.cs"/>
         <Compile Include="LightweightXRay\TargetInspector.cs"/>
         <Compile Include="LightweightXRay\ZoneSaviorCreatorLookup.cs"/>

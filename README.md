@@ -1,5 +1,5 @@
 # AdminQoL
-Console panel GUI with favorites, Expands vanilla itemsets command via YAML with EpicLoot and Jewelcrafting examples.  Also adds learn/unlearn and clear-inventory commands, suppresses recipe unlock spam, removes equip delay and skill-up effects.
+Console panel GUI with favorites, configurable language cycling, and expanded vanilla itemsets via YAML with EpicLoot and Jewelcrafting examples. Also adds learn/unlearn and clear-inventory commands, suppresses recipe unlock spam, removes equip delay and skill-up effects.
 
 ![](https://i.ibb.co/twDb2JjL/Screenshot-2026-05-21-210950.png) <br>
 Search for all the console commands that vanilla and other mods adds. Also you can favorite the commands in groups. <br>
@@ -35,12 +35,14 @@ Example of calling in built-in sets. Use command `adminqol_clearinventory` to cl
 - Optional YAML item metadata for Jewelcrafting sockets and EpicLoot magic items when those mods are loaded.
 - EpicLoot set bonuses remain defined by EpicLoot `legendaries.json`; AdminQoL only marks itemset items with the matching EpicLoot IDs.
 - Adds a ConsolePanel command browser to Valheim's F5 console, with command grouping, search, numbered favorite profiles, and F6 show/hide.
+- Makes the Settings language cycle order editable through `BepInEx/config/AdminQoL/LanguageSequence.yml`.
 - Adds an admin-gated, read-only Prefab Profiling overlay for inspecting the currently hovered local object. G toggles the overlay and H copies the cached snapshot by default. A compatible ZoneSavior server can optionally resolve cached creator names; without it, unresolved creators remain `Unknown`.
 - Does not use ServerSync. This is intentionally a client/admin utility.
 
 ## Config
 
 The BepInEx config file is `BepInEx/config/sighsorry.AdminQoL.cfg`.
+Runtime-generated AdminQoL YAML files are stored in `BepInEx/config/AdminQoL/`.
 
 - `1 - General`: `Require Server Admin` and `Load YAML Item Sets`.
 - `2 - Gameplay QoL`: unlock popup/log suppression, skill level-up effects/alarm removal, and instant equip.
@@ -61,14 +63,29 @@ adminqol_unlearn piece_workbench
 
 Targets match prefab names only. Item targets affect item discovery and matching output recipes; crafting station targets affect the station entry and recipes crafted there. Both full learn and full unlearn use the explicit `all` target, and `all` is included in tab completion.
 
+## Language Sequence
+
+Opening Settings > Gameplay on a client creates `BepInEx/config/AdminQoL/LanguageSequence.yml` from Valheim's current language order. The file is generated only when missing and is never overwritten after it exists.
+
+The YAML is a top-level list of Valheim's internal language IDs:
+
+```yaml
+- English
+- Swedish
+- French
+- Korean
+```
+
+The right arrow follows the list from top to bottom, the left arrow follows it in reverse, and both directions wrap at the ends. `English` is used as the sequence anchor. The file is read whenever the settings screen opens, so close and reopen Settings after editing it. Unknown and duplicate IDs are ignored, while installed languages missing from the file are appended in their current runtime order. An unreadable or empty file, or one with no supported IDs, falls back to the last valid sequence or Valheim's current order. Dedicated servers do not create or use this file.
+
 ## YAML Itemsets
 
-On first launch, the mod creates `BepInEx/config/AdminQoL.ItemSets.yml` from Valheim's built-in itemsets. The file is generated once and is never overwritten by AdminQoL after it exists.
+When YAML itemsets are first needed, the mod creates `BepInEx/config/AdminQoL/AdminQoL.ItemSets.yml` from Valheim's built-in itemsets. The file is generated once and is never overwritten by AdminQoL after it exists. Files in the previous `BepInEx/config/AdminQoL.ItemSets*.yml` root location are not loaded or migrated.
 
 AdminQoL also creates and loads these optional example/reference files:
 
-- `BepInEx/config/AdminQoL.ItemSets.EpicLoot.yml`
-- `BepInEx/config/AdminQoL.ItemSets.Jewelcrafting.yml`
+- `BepInEx/config/AdminQoL/AdminQoL.ItemSets.EpicLoot.yml`
+- `BepInEx/config/AdminQoL/AdminQoL.ItemSets.Jewelcrafting.yml`
 
 All files matching `AdminQoL.ItemSets*.yml` are loaded. The generated EpicLoot file is parsed only when EpicLoot is installed, and the generated Jewelcrafting file is parsed only when Jewelcrafting is installed. Their example entries are copied from all vanilla itemsets, renamed, and expanded with mod-specific blocks. They are `enabled: true` by default; set an entry to `enabled: false` if you do not want it in the `itemset` command.
 
