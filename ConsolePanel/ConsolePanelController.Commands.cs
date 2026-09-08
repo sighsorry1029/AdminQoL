@@ -79,23 +79,34 @@ internal sealed partial class ConsolePanelController
             return;
         }
 
-        ClearChildren(_categoryContent);
-        foreach (string owner in _owners)
+        bool rebuild = _categoryButtons.Count != _owners.Count;
+        for (int i = 0; !rebuild && i < _owners.Count; i++)
         {
-            AddCategoryButton(owner, owner);
+            KeyValuePair<string, Button> entry = _categoryButtons[i];
+            rebuild = entry.Value == null || !string.Equals(entry.Key, _owners[i], StringComparison.Ordinal);
         }
 
-        void AddCategoryButton(string label, string owner)
+        if (rebuild)
         {
-            string capturedOwner = owner;
-            Button button = CreateTabButton(_categoryContent, label, () =>
+            ClearChildren(_categoryContent);
+            _categoryButtons.Clear();
+            foreach (string owner in _owners)
             {
-                _selectedOwner = string.Equals(_selectedOwner, capturedOwner, StringComparison.OrdinalIgnoreCase)
-                    ? AllOwner
-                    : capturedOwner;
-                RefreshSelectionViews();
-            });
-            ApplySelectedButtonColor(button, string.Equals(owner, _selectedOwner, StringComparison.OrdinalIgnoreCase));
+                string capturedOwner = owner;
+                Button button = CreateTabButton(_categoryContent, owner, () =>
+                {
+                    _selectedOwner = string.Equals(_selectedOwner, capturedOwner, StringComparison.OrdinalIgnoreCase)
+                        ? AllOwner
+                        : capturedOwner;
+                    RefreshSelectionViews();
+                });
+                _categoryButtons.Add(new KeyValuePair<string, Button>(owner, button));
+            }
+        }
+
+        foreach (KeyValuePair<string, Button> entry in _categoryButtons)
+        {
+            ApplySelectedButtonColor(entry.Value, string.Equals(entry.Key, _selectedOwner, StringComparison.OrdinalIgnoreCase));
         }
     }
 
@@ -106,19 +117,29 @@ internal sealed partial class ConsolePanelController
             return;
         }
 
-        ClearChildren(_favoriteProfileContent);
-        for (int i = 0; i < GetFavoriteTabCount(); i++)
+        int count = GetFavoriteTabCount();
+        if (_favoriteProfileButtons.Count != count || _favoriteProfileButtons.Any(button => button == null))
         {
-            int capturedIndex = i;
-            Button button = CreateCompactButton(_favoriteProfileContent, (i + 1).ToString(), () =>
+            ClearChildren(_favoriteProfileContent);
+            _favoriteProfileButtons.Clear();
+            for (int i = 0; i < count; i++)
             {
-                string favoriteOwner = FavoriteOwner(capturedIndex);
-                _selectedOwner = string.Equals(_selectedOwner, favoriteOwner, StringComparison.OrdinalIgnoreCase)
-                    ? AllOwner
-                    : favoriteOwner;
-                RefreshSelectionViews();
-            });
-            ApplySelectedButtonColor(button, string.Equals(_selectedOwner, FavoriteOwner(i), StringComparison.OrdinalIgnoreCase));
+                int capturedIndex = i;
+                Button button = CreateCompactButton(_favoriteProfileContent, (i + 1).ToString(), () =>
+                {
+                    string favoriteOwner = FavoriteOwner(capturedIndex);
+                    _selectedOwner = string.Equals(_selectedOwner, favoriteOwner, StringComparison.OrdinalIgnoreCase)
+                        ? AllOwner
+                        : favoriteOwner;
+                    RefreshSelectionViews();
+                });
+                _favoriteProfileButtons.Add(button);
+            }
+        }
+
+        for (int i = 0; i < _favoriteProfileButtons.Count; i++)
+        {
+            ApplySelectedButtonColor(_favoriteProfileButtons[i], string.Equals(_selectedOwner, FavoriteOwner(i), StringComparison.OrdinalIgnoreCase));
         }
     }
 

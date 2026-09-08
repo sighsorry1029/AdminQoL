@@ -232,6 +232,8 @@ internal sealed partial class ConsolePanelController : MonoBehaviour
     private readonly Dictionary<string, CommandEntry> _commandsByName = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, List<FavoriteActionBinding>> _favoriteActionBindingsByCommand = new(StringComparer.OrdinalIgnoreCase);
     private readonly List<string> _owners = new();
+    private readonly List<KeyValuePair<string, Button>> _categoryButtons = new();
+    private readonly List<Button> _favoriteProfileButtons = new();
     private readonly ConsolePanelFavoriteStore _favorites = new();
     private readonly List<CommandEntry> _renderedCommandRows = new();
     private readonly List<CommandRowView> _commandRowPool = new();
@@ -266,6 +268,7 @@ internal sealed partial class ConsolePanelController : MonoBehaviour
     private bool _hasConsoleInputSnapshot;
     private bool _searchInputWanted;
     private bool _hasConsoleReadOnlySnapshot;
+    private TMP_InputField? _lockedConsoleInput;
     private bool _consoleReadOnlySnapshot;
     private bool _consoleInteractableSnapshot;
     private bool _cursorCaptured;
@@ -293,6 +296,7 @@ internal sealed partial class ConsolePanelController : MonoBehaviour
             ActiveInstance = null;
         }
 
+        ClearSearchFocusState();
         ConsolePanelInputBlock.SetActive(false);
         RestoreCursor();
         RestoreVanillaConsoleLayout();
@@ -464,10 +468,10 @@ internal sealed partial class ConsolePanelController : MonoBehaviour
         _headerRoot = CreateHeaderLabel(_panel, out _headerLabel);
         _searchInputRoot = CreateSearchInput(_panel);
         _favoriteProfileRoot = CreateFavoriteProfileBar(_panel, out _favoriteProfileContent);
-        _commandScroll = CreateScrollArea(_panel, "Commands", out _commandContent);
+        _commandScroll = CreateScrollArea(_panel, "Commands", out _commandContent, useAutomaticLayout: false);
         _commandScrollRect = _commandScroll.GetComponent<ScrollRect>();
-        ConfigureVirtualCommandContent();
-        _categoryScroll = CreateScrollArea(_panel, "Categories", out _categoryContent);
+        _commandScrollRect.onValueChanged.AddListener(_ => UpdateVirtualCommandRows());
+        _categoryScroll = CreateScrollArea(_panel, "Categories", out _categoryContent, useAutomaticLayout: true);
         _categoryScrollRect = _categoryScroll.GetComponent<ScrollRect>();
         _tooltipRoot = CreateTooltip(canvasRect, out _tooltipLabel);
         _createdVisualStyle = visualStyle;
@@ -496,6 +500,8 @@ internal sealed partial class ConsolePanelController : MonoBehaviour
         _emptyCommandRow = null;
         _emptyCommandLabel = null;
         _commandRowPool.Clear();
+        _categoryButtons.Clear();
+        _favoriteProfileButtons.Clear();
         _renderedCommandRows.Clear();
         _favoriteActionBindingsByCommand.Clear();
         _lastVirtualFirstIndex = -1;

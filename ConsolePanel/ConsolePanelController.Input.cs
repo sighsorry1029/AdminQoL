@@ -126,11 +126,15 @@ internal sealed partial class ConsolePanelController
 
     private void CaptureConsoleInputLock(TMP_InputField consoleInput)
     {
-        if (_hasConsoleReadOnlySnapshot)
+        if (_hasConsoleReadOnlySnapshot && ReferenceEquals(_lockedConsoleInput, consoleInput))
         {
             return;
         }
 
+        RestoreConsoleInputLock();
+        _hasConsoleInputSnapshot = false;
+        _consoleInputSnapshot = "";
+        _lockedConsoleInput = consoleInput;
         _consoleReadOnlySnapshot = consoleInput.readOnly;
         _consoleInteractableSnapshot = consoleInput.interactable;
         _hasConsoleReadOnlySnapshot = true;
@@ -143,7 +147,8 @@ internal sealed partial class ConsolePanelController
             return;
         }
 
-        TMP_InputField? consoleInput = GetConsoleInputField();
+        // The console singleton may have changed since this input was locked.
+        TMP_InputField? consoleInput = _lockedConsoleInput;
         if (consoleInput != null)
         {
             consoleInput.readOnly = _consoleReadOnlySnapshot;
@@ -151,6 +156,7 @@ internal sealed partial class ConsolePanelController
         }
 
         _hasConsoleReadOnlySnapshot = false;
+        _lockedConsoleInput = null;
         _consoleReadOnlySnapshot = false;
         _consoleInteractableSnapshot = false;
     }

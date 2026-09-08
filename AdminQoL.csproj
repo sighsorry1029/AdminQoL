@@ -158,6 +158,9 @@
         <Content Include="Thunderstore\manifest.json"/>
         <Content Include="UpdateManifest.ps1"/>
         <Content Include="VerifyLightweightXRay.ps1"/>
+        <Content Include="VerifyStructureRegression.ps1"/>
+        <Content Include="tests\KnowledgeRegression.cs"/>
+        <Content Include="tests\StructureRegression.cs"/>
     </ItemGroup>
     <ItemGroup>
         <None Include="App.config"/>

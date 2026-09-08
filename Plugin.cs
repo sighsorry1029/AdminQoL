@@ -25,7 +25,7 @@ internal static class AdminQoLConfigSections
 public class AdminQoLPlugin : BaseUnityPlugin
 {
     internal const string ModName = "AdminQoL";
-    internal const string ModVersion = "1.1.1";
+    internal const string ModVersion = "1.1.2";
     internal const string Author = "sighsorry";
     internal const string ModGUID = $"{Author}.{ModName}";
 
@@ -746,15 +746,6 @@ internal static class InstantUnequipActionPatch
     }
 }
 
-[HarmonyPatch(typeof(ItemSets), nameof(ItemSets.Awake))]
-internal static class ItemSetsAwakePatch
-{
-    private static void Postfix(ItemSets __instance)
-    {
-        CustomItemSetManager.ApplyYamlSetsToItemSets(__instance);
-    }
-}
-
 [HarmonyPatch(typeof(ObjectDB), "Awake")]
 internal static class ObjectDBAwakePatch
 {
@@ -762,42 +753,5 @@ internal static class ObjectDBAwakePatch
     {
         KnowledgeTargetIndex.Invalidate();
         CustomItemSetManager.ApplyYamlSetsToItemSets(ItemSets.instance);
-    }
-}
-
-[HarmonyPatch(typeof(ItemSets), nameof(ItemSets.TryGetSet))]
-internal static class ItemSetsTryGetSetPatch
-{
-    private static void Prefix(string name, ref ActiveItemSetApplication? __state)
-    {
-        __state = CustomItemSetManager.BeginItemSetApplication(name);
-    }
-
-    private static Exception? Finalizer(Exception? __exception, ActiveItemSetApplication? __state)
-    {
-        CustomItemSetManager.EndItemSetApplication(__state);
-        return __exception;
-    }
-}
-
-[HarmonyPatch(typeof(Inventory), nameof(Inventory.AddItem), new[]
-{
-    typeof(string),
-    typeof(int),
-    typeof(int),
-    typeof(int),
-    typeof(long),
-    typeof(string),
-    typeof(Vector2i),
-    typeof(bool)
-})]
-internal static class InventoryAddItemFromNamePatch
-{
-    private static void Postfix(string name, ItemDrop.ItemData __result)
-    {
-        if (__result != null)
-        {
-            CustomItemSetManager.ApplyItemModifiers(name, __result);
-        }
     }
 }

@@ -5,13 +5,31 @@ namespace AdminQoL;
 internal sealed class ActiveItemSetApplication
 {
     private readonly string _setName;
-    private readonly List<ItemSetItemModifier> _modifiers;
+    private readonly IReadOnlyList<ItemSetItemModifier> _modifiers;
+    private readonly List<CraftingStation> _knownStations;
     private int _nextIndex;
 
-    internal ActiveItemSetApplication(string setName, List<ItemSetItemModifier> modifiers)
+    internal ActiveItemSetApplication? Previous { get; }
+
+    internal ActiveItemSetApplication(string setName, IReadOnlyList<ItemSetItemModifier> modifiers, List<CraftingStation> knownStations, ActiveItemSetApplication? previous)
     {
         _setName = setName;
         _modifiers = modifiers;
+        _knownStations = knownStations;
+        Previous = previous;
+    }
+
+    internal bool ContainsKnownStation(CraftingStation station)
+    {
+        foreach (CraftingStation knownStation in _knownStations)
+        {
+            if (ReferenceEquals(knownStation, station))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     internal void ApplyNext(string prefabName, ItemDrop.ItemData itemData)

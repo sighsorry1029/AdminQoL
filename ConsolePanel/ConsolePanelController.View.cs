@@ -24,38 +24,7 @@ internal sealed partial class ConsolePanelController
         rect.pivot = new Vector2(0.5f, 0.5f);
     }
 
-    private void ConfigureVirtualCommandContent()
-    {
-        if (_commandContent is not RectTransform contentRect)
-        {
-            return;
-        }
-
-        foreach (VerticalLayoutGroup layout in contentRect.GetComponents<VerticalLayoutGroup>())
-        {
-            layout.enabled = false;
-            Destroy(layout);
-        }
-
-        foreach (ContentSizeFitter fitter in contentRect.GetComponents<ContentSizeFitter>())
-        {
-            fitter.enabled = false;
-            Destroy(fitter);
-        }
-
-        contentRect.anchorMin = new Vector2(0f, 1f);
-        contentRect.anchorMax = new Vector2(1f, 1f);
-        contentRect.pivot = new Vector2(0.5f, 1f);
-        contentRect.anchoredPosition = Vector2.zero;
-        contentRect.sizeDelta = Vector2.zero;
-
-        if (_commandScrollRect != null)
-        {
-            _commandScrollRect.onValueChanged.AddListener(_ => UpdateVirtualCommandRows());
-        }
-    }
-
-    private RectTransform CreateScrollArea(RectTransform parent, string name, out Transform content)
+    private RectTransform CreateScrollArea(RectTransform parent, string name, out Transform content, bool useAutomaticLayout)
     {
         GameObject root = CreateUiObject(name, parent);
         RectTransform rootRect = root.GetComponent<RectTransform>();
@@ -77,15 +46,18 @@ internal sealed partial class ConsolePanelController
         contentRect.pivot = new Vector2(0.5f, 1f);
         contentRect.anchoredPosition = Vector2.zero;
         contentRect.sizeDelta = Vector2.zero;
-        VerticalLayoutGroup vertical = contentObject.AddComponent<VerticalLayoutGroup>();
-        vertical.spacing = 4f;
-        vertical.padding = new RectOffset(4, 4, 4, 4);
-        vertical.childControlHeight = true;
-        vertical.childControlWidth = true;
-        vertical.childForceExpandHeight = false;
-        vertical.childForceExpandWidth = true;
-        ContentSizeFitter fitter = contentObject.AddComponent<ContentSizeFitter>();
-        fitter.verticalFit = ContentSizeFitter.FitMode.PreferredSize;
+        if (useAutomaticLayout)
+        {
+            VerticalLayoutGroup vertical = contentObject.AddComponent<VerticalLayoutGroup>();
+            vertical.spacing = 4f;
+            vertical.padding = new RectOffset(4, 4, 4, 4);
+            vertical.childControlHeight = true;
+            vertical.childControlWidth = true;
+            vertical.childForceExpandHeight = false;
+            vertical.childForceExpandWidth = true;
+            ContentSizeFitter fitter = contentObject.AddComponent<ContentSizeFitter>();
+            fitter.verticalFit = ContentSizeFitter.FitMode.PreferredSize;
+        }
         content = contentObject.transform;
 
         Scrollbar scrollbar = CreateScrollbar(rootRect);
@@ -428,10 +400,14 @@ internal sealed partial class ConsolePanelController
             return;
         }
 
-        _tooltipLabel.text = text;
-        Vector2 preferred = _tooltipLabel.GetPreferredValues(text);
-        Vector2 size = new(Mathf.Clamp(preferred.x + 18f, 90f, 320f), 28f);
-        _tooltipRoot.sizeDelta = size;
+        if (!string.Equals(_tooltipLabel.text, text, StringComparison.Ordinal))
+        {
+            _tooltipLabel.text = text;
+            Vector2 preferred = _tooltipLabel.GetPreferredValues(text);
+            _tooltipRoot.sizeDelta = new Vector2(Mathf.Clamp(preferred.x + 18f, 90f, 320f), 28f);
+        }
+
+        Vector2 size = _tooltipRoot.sizeDelta;
         RectTransform canvasRect = _canvas.GetComponent<RectTransform>();
         if (RectTransformUtility.ScreenPointToLocalPointInRectangle(canvasRect, screenPosition, null, out Vector2 localPoint))
         {

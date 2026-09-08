@@ -117,10 +117,6 @@ internal static class KnowledgeCommandService
     private static int SetKnownNames(ISet<string> knownNames, IEnumerable<string?> names, bool learn)
     {
         int changed = 0;
-        IEqualityComparer<string> comparer = knownNames is HashSet<string> hashSet
-            ? hashSet.Comparer
-            : StringComparer.Ordinal;
-        HashSet<string> processed = new(comparer);
         foreach (string? name in names)
         {
             if (string.IsNullOrWhiteSpace(name))
@@ -129,11 +125,6 @@ internal static class KnowledgeCommandService
             }
 
             string knownName = name!;
-            if (!processed.Add(knownName))
-            {
-                continue;
-            }
-
             if (learn)
             {
                 if (knownNames.Add(knownName))

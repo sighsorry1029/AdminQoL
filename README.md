@@ -114,6 +114,24 @@ itemSets:
 
 If a YAML set name matches a vanilla set and `replaceExisting` is true, the YAML definition replaces the vanilla set at runtime. Missing `replaceExisting` is treated as false. Delete a generated file if you want AdminQoL to regenerate that file.
 
+Known-item inheritance cycles are rejected before Valheim changes the inventory or character knowledge. Missing parent sets retain Valheim's normal behavior and are ignored. While applying a set, referenced crafting-station prefabs use their base level without querying scene-only extensions; placed stations retain Valheim's normal level calculation.
+
 Jewelcrafting socket values support exact gem prefab names, `empty`, `random_simple`, `random_advanced`, and `random_perfect`. EpicLoot effects support exact effect IDs or `type: random`; `value: random` rolls through EpicLoot's effect value ranges.
 
 AdminQoL does not register EpicLoot set definitions. Define custom EpicLoot sets in EpicLoot's `legendaries.json`, then reference the loaded `legendaryId` and optional `setId` from an `AdminQoL.ItemSets*.yml` file. If `setId` is omitted, AdminQoL asks EpicLoot which loaded set owns that `legendaryId`. The generated `AdminQoL.ItemSets.EpicLoot.yml` documents every supported `epicLoot:` field.
+
+Known limitation: optional item metadata is applied to the item returned by Valheim's add operation. When one entry creates multiple item instances, earlier instances may not receive metadata; a partially failed add can also leave added items without metadata. For enhanced non-stackable gear, use separate `stack: 1` entries and check inventory space. AdminQoL does not retry failed item grants.
+
+## Development verification
+
+Build against the installed Valheim assemblies and automatically deploy the merged Debug plugin to the local game's `BepInEx/plugins` folder:
+
+```powershell
+dotnet build AdminQoL.sln -c Debug -p:DeployToGame=true
+pwsh -NoProfile -File ./VerifyStructureRegression.ps1 -PluginDll ./bin/Debug/AdminQoL.dll -GamePath '<Valheim installation>'
+pwsh -NoProfile -File ./VerifyLightweightXRay.ps1 -PluginDll ./bin/Debug/AdminQoL.dll -MonoCecilDll '<Valheim installation>/BepInEx/core/Mono.Cecil.dll'
+```
+
+The structure regression runner requires PowerShell 7 and executes managed methods from the built DLL: knowledge updates, inheritance validation, station-reference scoping, and nested/finalizer cleanup. It also checks selected IL contracts. It does not construct live Unity components or change profiles/worlds. Its optional `-BaselineDll` argument compares Harmony targets and priorities against the unmodified 1.1.1 DLL, allowing only the scoped station-level patch added by this change.
+
+These checks do not replace in-game verification. Before release, test F5/F6 and search focus during console/style changes and shutdown, category/favorite refresh after permission/config changes, prefab and placed crafting stations, and item counts/metadata with optional mods. Repeat relevant scenarios as host, dedicated-server admin, and non-admin client using disposable characters/worlds.
