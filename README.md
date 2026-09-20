@@ -38,6 +38,7 @@ Example of calling in built-in sets. Use command `adminqol_clearinventory` to cl
 - Makes the Settings language cycle order editable through `BepInEx/config/AdminQoL/LanguageSequence.yml`.
 - Adds an admin-gated, read-only Prefab Profiling overlay for inspecting the currently hovered local object. G toggles the overlay and H copies the cached snapshot by default. A compatible ZoneSavior server can optionally resolve cached creator names; without it, unresolved creators remain `Unknown`.
 - Does not use ServerSync. This is intentionally a client/admin utility.
+- Admin-only `Ignore Carry Weight` prevents encumbrance and lets automatic pickup continue above the weight limit while inventory space and normal stacking rules permit it.
 
 ## Config
 
@@ -45,10 +46,12 @@ The BepInEx config file is `BepInEx/config/sighsorry.AdminQoL.cfg`.
 Runtime-generated AdminQoL YAML files are stored in `BepInEx/config/AdminQoL/`.
 
 - `1 - General`: `Require Server Admin` and `Load YAML Item Sets`.
-- `2 - Gameplay QoL`: unlock popup/log suppression, skill level-up effects/alarm removal, and instant equip.
+- `2 - Gameplay QoL`: unlock popup/log suppression, skill level-up effects/alarm removal, instant equip, and `Ignore Carry Weight` (default: `true`).
 - `3 - Console Panel`: panel size, visual style, vanilla console bottom offset, mouse cursor release, and toggle key.
 - `4 - Console Panel Favorites`: favorite tab count and favorite command lists.
 - `5 - Prefab Profiling`: enable/admin gate, toggle-or-hold mode, and display/copy keys. Snapshots refresh once per second and always include the component list.
+
+`Ignore Carry Weight` applies only to the local host/admin player, even if `Require Server Admin` is disabled for commands. It respects the game's auto-pickup toggle, item ownership, pickup delay, range, and inventory space checks. It does not change item weights or maximum carry capacity, so the inventory can still display an overweight value. Turning the option off restores normal weight checks; the game's next status update adds or clears the encumbered effect as appropriate. On a dedicated server, enable it in the admin client's config; no AdminQoL server installation is needed.
 
 Learn/unlearn examples:
 
@@ -124,6 +127,8 @@ Known limitation: optional item metadata is applied to the item returned by Valh
 
 ## Development verification
 
+The Valheim 1.0 adaptation was originally checked against **1.0.7**. The carry-weight option is built and contract-checked against **1.0.15** (Windows client build 25390630; dedicated-server build 25390671); actual in-game checks remain necessary. The manifest declares BepInExPack_Valheim **5.4.2350**. Build references use the original installed game DLLs, without publicizing them.
+
 Build against the installed Valheim assemblies and automatically deploy the merged Debug plugin to the local game's `BepInEx/plugins` folder:
 
 ```powershell
@@ -132,6 +137,12 @@ pwsh -NoProfile -File ./VerifyStructureRegression.ps1 -PluginDll ./bin/Debug/Adm
 pwsh -NoProfile -File ./VerifyLightweightXRay.ps1 -PluginDll ./bin/Debug/AdminQoL.dll -MonoCecilDll '<Valheim installation>/BepInEx/core/Mono.Cecil.dll'
 ```
 
-The structure regression runner requires PowerShell 7 and executes managed methods from the built DLL: knowledge updates, inheritance validation, station-reference scoping, and nested/finalizer cleanup. It also checks selected IL contracts. It does not construct live Unity components or change profiles/worlds. Its optional `-BaselineDll` argument compares Harmony targets and priorities against the unmodified 1.1.1 DLL, allowing only the scoped station-level patch added by this change.
+The structure regression runner requires PowerShell 7 and executes managed methods from the built DLL: knowledge updates, inheritance validation, station-reference scoping, nested/finalizer cleanup, and the carry-weight instruction rewrite (including missing/ambiguous targets and preserved labels/exception markers). It also checks Harmony target signatures and injected parameters against original game assemblies, plus selected IL contracts and the original auto-pickup weight/space/ownership checks. It does not install Harmony patches, construct live Unity components, or change profiles/worlds. The attack target factory is checked through its compiled names instead of executing Harmony's initializer in PowerShell. Its optional `-BaselineDll` argument compares targets and priorities against the released AdminQoL 1.1.3 DLL, allowing only the two new carry-weight patches.
 
-These checks do not replace in-game verification. Before release, test F5/F6 and search focus during console/style changes and shutdown, category/favorite refresh after permission/config changes, prefab and placed crafting stations, and item counts/metadata with optional mods. Repeat relevant scenarios as host, dedicated-server admin, and non-admin client using disposable characters/worlds.
+To repeat against preserved original dedicated-server DLLs, run the structure script in a fresh PowerShell process with `-ManagedDirectory '<server snapshot>/original/valheim_server_Data/Managed'`; keep `-GamePath` pointed at the client installation for BepInEx. Each run currently checks 184 assertions. This is an assembly/managed-code check, not a running dedicated server.
+
+The 1.0 adaptation uses `ZInput.pointerPosition`, explicitly keeps custom commands visible without `devcommands`, and patches the new ten-argument `Inventory.AddItem` overload. Itemset grants still run through vanilla code, preserving the new `cheated` marking and `dropIfFullInv` behavior. AdminQoL does not intercept or retry overflow drops.
+
+These checks do not replace in-game verification. Before release, confirm startup completes without AdminQoL patch errors; test F5/F6, pointer clicks, search focus during console/style changes and shutdown, category/favorite refresh after permission/config changes, language cycling, prefab and placed crafting stations, learn/unlearn, and item counts/metadata with optional mods. Check itemset grants with free/full inventory, dropped items, cheat marking, and failed/nested grants; check durability preservation during building, repairing, blocking, and attacks. Repeat relevant scenarios as host, dedicated-server admin, and non-admin client using disposable characters/worlds. Optional ZoneSavior name lookup must also degrade safely when the server integration is unavailable.
+
+For `Ignore Carry Weight`, exceed the usual weight limit and verify movement/stamina plus automatic pickup into an empty slot or a compatible stack. Check full inventory with no stack capacity, auto-pickup disabled, an item owned by another peer, option toggling while encumbered, reconnects, and a non-admin client (also with `Require Server Admin=false`). Confirm the total inventory-plus-ground item count is conserved. A missing or ambiguous auto-pickup patch target logs a warning and leaves the original pickup weight check intact.

@@ -20,7 +20,7 @@ internal static class AdminQoLCommands
 
     private static void AddCommand(string name, string description, Func<Terminal.ConsoleEventArgs, object> action, Terminal.ConsoleOptionsFetcher? options = null)
     {
-        new Terminal.ConsoleCommand(name, description, args => AdminQoLPlugin.RequireAdmin(args, action), optionsFetcher: options, alwaysRefreshTabOptions: true);
+        new Terminal.ConsoleCommand(name, description, args => AdminQoLPlugin.RequireAdmin(args, action), hideBehindDevCommands: false, optionsFetcher: options, alwaysRefreshTabOptions: true);
     }
 
     private static object LearnCommand(Terminal.ConsoleEventArgs args)

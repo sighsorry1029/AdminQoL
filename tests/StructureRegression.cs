@@ -2,7 +2,9 @@ using System;
 using System.Collections;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Reflection;
+using System.Reflection.Emit;
 using System.Runtime.CompilerServices;
 
 // Runs managed logic from the built plugin, not a copied implementation or a live Unity player.
@@ -32,14 +34,33 @@ public static class StructureRegression
         {
             _assertions = 0;
             Assembly plugin = Assembly.LoadFrom(pluginDll);
+            // Preload the selected original references, rather than silently using copies beside the plugin.
+            foreach (AssemblyName reference in plugin.GetReferencedAssemblies())
+            {
+                if (reference.Name == "mscorlib" || reference.Name == "netstandard" ||
+                    reference.Name == "System" || reference.Name!.StartsWith("System.", StringComparison.Ordinal))
+                {
+                    continue;
+                }
+                string candidate = Path.Combine(managedDirectory, reference.Name + ".dll");
+                if (File.Exists(candidate))
+                {
+                    Assembly.LoadFrom(candidate);
+                }
+            }
             Type knowledge = plugin.GetType("AdminQoL.KnowledgeCommandService", true)!;
             MethodInfo setKnownNames = knowledge.GetMethod("SetKnownNames", Methods)!;
             KnowledgeRegression.Run((Func<ISet<string>, IEnumerable<string?>, bool, int>)Delegate.CreateDelegate(
                 typeof(Func<ISet<string>, IEnumerable<string?>, bool, int>), setKnownNames));
             _assertions += 14;
+            ValidateHarmonyTargets(plugin);
+            ValidateCarryWeightTranspiler(plugin);
 
             Type manager = plugin.GetType("AdminQoL.CustomItemSetManager", true)!;
             Type setsType = Assembly.Load("assembly_valheim").GetType("ItemSets", true)!;
+            Assert(string.Equals(Path.GetFullPath(setsType.Assembly.Location),
+                Path.GetFullPath(Path.Combine(managedDirectory, "assembly_valheim.dll")), StringComparison.OrdinalIgnoreCase),
+                "selected original game assembly is used");
             Type setType = setsType.GetNestedType("ItemSet")!;
             MethodInfo collect = manager.GetMethod("TryCollectKnownStations", Methods)!;
 
@@ -171,5 +192,154 @@ public static class StructureRegression
             throw new InvalidOperationException("Structure regression: " + scenario);
         }
         _assertions++;
+    }
+
+    private static void ValidateCarryWeightTranspiler(Assembly plugin)
+    {
+        Type patch = plugin.GetType("AdminQoL.IgnoreCarryWeightAutoPickupPatch", true)!;
+        MethodInfo transpiler = patch.GetMethod("Transpiler", Methods)!;
+        MethodInfo replacement = patch.GetMethod("GetAutoPickupCarryLimit", Methods)!;
+        MethodInfo original = Assembly.Load("assembly_valheim").GetType("Player", true)!
+            .GetMethod("GetMaxCarryWeight", Type.EmptyTypes)!;
+        Type instructionType = transpiler.GetParameters()[0].ParameterType.GetGenericArguments()[0];
+        FieldInfo opcode = instructionType.GetField("opcode")!;
+        FieldInfo operand = instructionType.GetField("operand")!;
+        FieldInfo labels = instructionType.GetField("labels")!;
+        FieldInfo blocks = instructionType.GetField("blocks")!;
+
+        object Instruction(OpCode op, object? value = null) => Activator.CreateInstance(instructionType, op, value)!;
+        IList Input(params object[] instructions)
+        {
+            IList list = (IList)Activator.CreateInstance(typeof(List<>).MakeGenericType(instructionType))!;
+            foreach (object instruction in instructions) list.Add(instruction);
+            return list;
+        }
+        object[] Rewrite(IList input) => ((IEnumerable)transpiler.Invoke(null, new object[] { input })!).Cast<object>().ToArray();
+
+        foreach (OpCode call in new[] { OpCodes.Call, OpCodes.Callvirt })
+        {
+            object before = Instruction(OpCodes.Ldarg_0);
+            object target = Instruction(call, original);
+            object after = Instruction(OpCodes.Ret);
+            IList targetLabels = (IList)labels.GetValue(target)!;
+            Label label = new DynamicMethod("CarryLimitLabel", typeof(void), Type.EmptyTypes).GetILGenerator().DefineLabel();
+            targetLabels.Add(label);
+            IList targetBlocks = (IList)blocks.GetValue(target)!;
+            Type block = blocks.FieldType.GetGenericArguments()[0];
+            Type kind = block.GetConstructors()[0].GetParameters()[0].ParameterType;
+            object marker = Activator.CreateInstance(block, Enum.Parse(kind, "BeginExceptionBlock"), null)!;
+            targetBlocks.Add(marker);
+
+            object[] result = Rewrite(Input(before, target, after));
+            Assert(result.Length == 3 && ReferenceEquals(result[0], before) && ReferenceEquals(result[2], after),
+                "carry patch leaves surrounding instructions untouched: " + call);
+            Assert(Equals(opcode.GetValue(result[1]), OpCodes.Call) && Equals(operand.GetValue(result[1]), replacement),
+                "carry patch replaces the instance call with its Player-accepting helper: " + call);
+            Assert(ReferenceEquals(result[1], target) && targetLabels.Count == 1 && Equals(targetLabels[0], label)
+                && targetBlocks.Count == 1 && ReferenceEquals(targetBlocks[0], marker),
+                "carry patch preserves branch labels and exception markers: " + call);
+        }
+
+        object unrelated = Instruction(OpCodes.Call, typeof(Math).GetMethod("Abs", new[] { typeof(float) })!);
+        object[] absent = Rewrite(Input(unrelated));
+        Assert(absent.Length == 1 && ReferenceEquals(absent[0], unrelated) &&
+            Equals(((MethodInfo)operand.GetValue(unrelated)!).DeclaringType, typeof(Math)),
+            "missing carry call leaves the input unchanged");
+
+        object first = Instruction(OpCodes.Call, original);
+        object second = Instruction(OpCodes.Callvirt, original);
+        object[] ambiguous = Rewrite(Input(first, second));
+        Assert(ambiguous.Length == 2 && Equals(operand.GetValue(first), original) && Equals(operand.GetValue(second), original)
+            && Equals(opcode.GetValue(first), OpCodes.Call) && Equals(opcode.GetValue(second), OpCodes.Callvirt),
+            "ambiguous carry calls are not partially rewritten");
+    }
+
+    private static void ValidateHarmonyTargets(Assembly plugin)
+    {
+        foreach (Type patchType in plugin.GetTypes())
+        {
+            CustomAttributeData? patch = patchType.CustomAttributes.FirstOrDefault(attribute =>
+                attribute.AttributeType.FullName == "HarmonyLib.HarmonyPatch");
+            if (patch == null)
+            {
+                continue;
+            }
+
+            MethodBase[] targets;
+            MethodInfo? targetFactory = patchType.GetMethod("TargetMethods", Methods);
+            if (patchType.FullName == "AdminQoL.PreventAttackDurabilityLossFromUsePatch")
+            {
+                // AccessTools' Mono-specific initializer cannot run on the PowerShell Core host.
+                // The companion IL check verifies these names against the compiled TargetMethods body.
+                Type attack = Assembly.Load("assembly_valheim").GetType("Attack", true)!;
+                targets = new[] { "ProjectileAttackTriggered", "DoNonAttack", "DoAreaAttack", "DoMeleeAttack" }
+                    .Select(name => (MethodBase)attack.GetMethods(Methods).Single(method => method.Name == name)).ToArray();
+            }
+            else if (targetFactory != null)
+            {
+                targets = ((IEnumerable<MethodBase>)targetFactory.Invoke(null, null)!).ToArray();
+            }
+            else
+            {
+                Type targetType = (Type)patch.ConstructorArguments[0].Value!;
+                string targetName = (string)patch.ConstructorArguments[1].Value!;
+                Type[]? parameters = patch.ConstructorArguments.Count > 2
+                    ? ((IEnumerable<CustomAttributeTypedArgument>)patch.ConstructorArguments[2].Value!).Select(arg => (Type)arg.Value!).ToArray()
+                    : null;
+                targets = targetType.GetMethods(Methods).Where(method => method.Name == targetName &&
+                    (parameters == null || method.GetParameters().Select(parameter => parameter.ParameterType).SequenceEqual(parameters))).ToArray();
+                Assert(targets.Length == 1, patchType.Name + " resolves exactly one original target");
+            }
+
+            Assert(targets.Length > 0 && targets.All(target => target != null), patchType.Name + " has valid targets");
+            foreach (MethodBase target in targets)
+            {
+                foreach (MethodInfo hook in patchType.GetMethods(Methods).Where(method =>
+                    method.Name == "Prefix" || method.Name == "Postfix" || method.Name == "Finalizer"))
+                {
+                    foreach (ParameterInfo parameter in hook.GetParameters())
+                    {
+                        string name = parameter.Name!;
+                        Type actual = parameter.ParameterType.IsByRef ? parameter.ParameterType.GetElementType()! : parameter.ParameterType;
+                        Type? expected;
+                        if (name == "__state")
+                        {
+                            expected = patchType.GetMethod("Prefix", Methods)!.GetParameters()
+                                .First(arg => arg.Name == "__state").ParameterType.GetElementType();
+                        }
+                        else if (name == "__instance") expected = target.DeclaringType;
+                        else if (name == "__result") expected = ((MethodInfo)target).ReturnType;
+                        else if (name == "__exception") expected = typeof(Exception);
+                        else if (name.StartsWith("___", StringComparison.Ordinal))
+                        {
+                            FieldInfo? field = null;
+                            for (Type? owner = target.DeclaringType; owner != null && field == null; owner = owner.BaseType)
+                            {
+                                field = owner.GetField(name.Substring(3), Methods | BindingFlags.DeclaredOnly);
+                            }
+                            expected = field?.FieldType;
+                        }
+                        else expected = target.GetParameters().FirstOrDefault(arg => arg.Name == name)?.ParameterType;
+
+                        Assert(expected != null && actual.IsAssignableFrom(expected),
+                            patchType.Name + "." + hook.Name + " parameter " + name + " binds to " + target.Name);
+                    }
+                }
+            }
+        }
+
+        Type input = Assembly.Load("assembly_utils").GetType("ZInput", true)!;
+        Assert(input.GetProperty("pointerPosition", Methods)?.PropertyType.FullName == "UnityEngine.Vector3", "1.0 pointer API exists");
+        Type command = Assembly.Load("assembly_valheim").GetType("Terminal+ConsoleCommand", true)!;
+        ConstructorInfo[] constructors = command.GetConstructors();
+        Assert(constructors.Length == 2 && constructors.All(ctor => ctor.GetParameters().Length == 13 &&
+            ctor.GetParameters()[8].Name == "hideBehindDevCommands" && Equals(ctor.GetParameters()[8].DefaultValue, false)),
+            "1.0 command visibility default remains false");
+
+        foreach (string name in new[] { "m_knownRecipes", "m_knownStations", "m_knownMaterial", "m_trophies" })
+        {
+            Assert(Assembly.Load("assembly_valheim").GetType("Player", true)!.GetField(name, Methods) != null,
+                "knowledge reflection field exists: " + name);
+        }
     }
 }

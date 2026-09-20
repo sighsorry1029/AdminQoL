@@ -401,6 +401,8 @@ internal static class ItemSetPrefabStationLevelPatch
     typeof(long),
     typeof(string),
     typeof(Vector2i),
+    typeof(bool),
+    typeof(bool),
     typeof(bool)
 })]
 internal static class InventoryAddItemFromNamePatch

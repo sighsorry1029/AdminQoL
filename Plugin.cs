@@ -4,6 +4,7 @@ using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Reflection;
+using System.Reflection.Emit;
 using BepInEx;
 using BepInEx.Configuration;
 using BepInEx.Logging;
@@ -25,7 +26,7 @@ internal static class AdminQoLConfigSections
 public class AdminQoLPlugin : BaseUnityPlugin
 {
     internal const string ModName = "AdminQoL";
-    internal const string ModVersion = "1.1.2";
+    internal const string ModVersion = "1.1.4";
     internal const string Author = "sighsorry";
     internal const string ModGUID = $"{Author}.{ModName}";
 
@@ -39,6 +40,7 @@ public class AdminQoLPlugin : BaseUnityPlugin
     private static ConfigEntry<bool> _removeSkillLevelUpAlarm = null!;
     private static ConfigEntry<bool> _removeEquipDelay = null!;
     private static ConfigEntry<bool> _ignoreCraftingStationRoofRequirement = null!;
+    private static ConfigEntry<bool> _ignoreCarryWeight = null!;
     private static ConfigEntry<bool> _preventDurabilityLossFromDamage = null!;
     private static ConfigEntry<bool> _preventDurabilityLossFromUse = null!;
     private static ConfigEntry<bool> _loadYamlItemSets = null!;
@@ -77,6 +79,7 @@ public class AdminQoLPlugin : BaseUnityPlugin
             _removeSkillLevelUpAlarm = Config.Bind(AdminQoLConfigSections.GameplayQoL, "Remove Skill Level Up Alarm", true, "Remove the top-left or center message when a skill gains a level.");
             _removeEquipDelay = Config.Bind(AdminQoLConfigSections.GameplayQoL, "Remove Equip Delay", true, "Equip and unequip items immediately instead of using Valheim's timed equip action.");
             _ignoreCraftingStationRoofRequirement = Config.Bind(AdminQoLConfigSections.GameplayQoL, "Ignore Crafting Station Roof Requirement", true, "Admin-only. Ignore roof and exposure checks when using crafting stations. Fire requirements still apply.");
+            _ignoreCarryWeight = Config.Bind(AdminQoLConfigSections.GameplayQoL, "Ignore Carry Weight", true, "Admin-only. Prevent encumbrance and allow auto-pickup above the carry weight limit. Inventory space, stacking rules, and the game's auto-pickup toggle still apply. Displayed item weights and carry capacity are unchanged.");
             _preventDurabilityLossFromDamage = Config.Bind(AdminQoLConfigSections.GameplayQoL, "Prevent Durability Loss From Damage", true, "Admin-only. Prevent equipped armor durability loss caused by taking damage.");
             _preventDurabilityLossFromUse = Config.Bind(AdminQoLConfigSections.GameplayQoL, "Prevent Durability Loss From Use", true, "Admin-only. Prevent equipped item durability loss caused by attacking, blocking, building, repairing, or passive use drain.");
             ConsolePanelModule.Initialize(gameObject, Config);
@@ -118,7 +121,7 @@ public class AdminQoLPlugin : BaseUnityPlugin
 
     private void Update()
     {
-        if (_requireServerAdmin.Value || _ignoreCraftingStationRoofRequirement.Value || _preventDurabilityLossFromDamage.Value || _preventDurabilityLossFromUse.Value || LightweightXRayModule.ShouldPrimeAdminProbe())
+        if (_requireServerAdmin.Value || _ignoreCraftingStationRoofRequirement.Value || _ignoreCarryWeight.Value || _preventDurabilityLossFromDamage.Value || _preventDurabilityLossFromUse.Value || LightweightXRayModule.ShouldPrimeAdminProbe())
         {
             PrimeServerAdminProbe();
         }
@@ -250,6 +253,11 @@ public class AdminQoLPlugin : BaseUnityPlugin
     internal static bool ShouldPreventDurabilityLossFromDamage(Player player)
     {
         return IsAdminOnlyFeatureEnabled(_preventDurabilityLossFromDamage, player);
+    }
+
+    internal static bool ShouldIgnoreCarryWeight(Player player)
+    {
+        return IsAdminOnlyFeatureEnabled(_ignoreCarryWeight, player);
     }
 
     internal static bool ShouldPreventDurabilityLossFromUse(Humanoid humanoid)
@@ -592,6 +600,58 @@ internal static class IgnoreCraftingStationRoofRequirementPatch
     {
         __instance.m_craftRequireRoof = __state;
         return __exception;
+    }
+}
+
+[HarmonyPatch(typeof(Player), nameof(Player.IsEncumbered), new Type[0])]
+internal static class IgnoreCarryWeightEncumbrancePatch
+{
+    private static void Postfix(Player __instance, ref bool __result)
+    {
+        if (__result && AdminQoLPlugin.ShouldIgnoreCarryWeight(__instance))
+        {
+            __result = false;
+        }
+    }
+}
+
+[HarmonyPatch(typeof(Player), "AutoPickup", new[] { typeof(float) })]
+internal static class IgnoreCarryWeightAutoPickupPatch
+{
+    private static IEnumerable<CodeInstruction> Transpiler(IEnumerable<CodeInstruction> instructions)
+    {
+        List<CodeInstruction> code = instructions.ToList();
+        MethodInfo carryLimit = typeof(Player).GetMethod(nameof(Player.GetMaxCarryWeight), Type.EmptyTypes)!;
+        int index = -1;
+        int matches = 0;
+        for (int i = 0; i < code.Count; i++)
+        {
+            if ((code[i].opcode == OpCodes.Call || code[i].opcode == OpCodes.Callvirt)
+                && Equals(code[i].operand, carryLimit))
+            {
+                index = i;
+                matches++;
+            }
+        }
+
+        if (matches != 1)
+        {
+            AdminQoLPlugin.Log.LogWarning($"Cannot apply Ignore Carry Weight to auto-pickup: expected one carry-limit call, found {matches}. Auto-pickup retains its existing weight check.");
+            return code;
+        }
+
+        // Change only this weight comparison; keep slot, ownership, delay, and pickup handling intact.
+        // Reuse the instruction so branch labels and exception-block markers stay attached.
+        code[index].opcode = OpCodes.Call;
+        code[index].operand = typeof(IgnoreCarryWeightAutoPickupPatch).GetMethod(
+            nameof(GetAutoPickupCarryLimit), BindingFlags.Static | BindingFlags.NonPublic)!;
+        return code;
+    }
+
+    private static float GetAutoPickupCarryLimit(Player player)
+    {
+        float limit = player.GetMaxCarryWeight();
+        return AdminQoLPlugin.ShouldIgnoreCarryWeight(player) ? float.PositiveInfinity : limit;
     }
 }
 

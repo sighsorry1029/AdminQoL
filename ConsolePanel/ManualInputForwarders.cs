@@ -49,7 +49,7 @@ internal static class ConsolePanelPointer
     {
         try
         {
-            return ZInput.mousePosition;
+            return ZInput.pointerPosition;
         }
         catch
         {
