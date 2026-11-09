@@ -69,6 +69,30 @@ if ($violations.Count -gt 0) {
 }
 
 $creatorLookupTypeName = 'AdminQoL.LightweightXRay.ZoneSaviorCreatorLookup'
+$lookupType = $types | Where-Object FullName -eq $creatorLookupTypeName
+$protocolVersion = $lookupType.Fields | Where-Object Name -eq 'ProtocolVersion'
+if ($protocolVersion.Constant -ne 2) {
+    throw 'Creator-name lookup must require protocol 2 with directly observed character names.'
+}
+$legacyCreatorReads = @($references | Where-Object { $_.Member -like '* ZDOVars::s_creatorName' })
+if ($legacyCreatorReads.Count -ne 0) {
+    throw 'Unverified legacy creatorName values must not be used as character names.'
+}
+if (@($stringLiterals | Where-Object { $_ -in @('Require Server Admin', 'Require Admin') }).Count) {
+    throw 'The obsolete admin bypass config switches must not be bound.'
+}
+if (@($references | Where-Object { $_.Member -like '* ZNet::LocalPlayerIsAdminOrHost(*' }).Count) {
+    throw 'Admin access must not use the stale client admin-list shortcut.'
+}
+$inspector = $types | Where-Object FullName -eq 'AdminQoL.LightweightXRay.TargetInspector'
+$creatorResolver = $inspector.Methods | Where-Object Name -eq 'ResolveCreator'
+if ($creatorResolver.Parameters.Count -ne 1 -or $creatorResolver.Parameters[0].ParameterType.FullName -ne 'System.Int64' -or
+    @($creatorResolver.Body.Instructions | Where-Object {
+        $_.Operand -is [Mono.Cecil.MethodReference] -and
+        ($_.Operand.FullName -like '*Int64::ToString*' -or $_.Operand.FullName -like '*PlatformUserID*')
+    }).Count) {
+    throw 'Creator display must not format a numeric ID or look up a platform account name.'
+}
 $allowedCreatorLookupRpcMembers = @(
     'System.Void ZRoutedRpc::Register<ZPackage>(System.String,System.Action`2<System.Int64,!!0>)',
     'System.Void ZRoutedRpc::InvokeRoutedRPC(System.String,System.Object[])'
@@ -194,7 +218,8 @@ if ($adminProbeCalls.Count -gt 1) {
     Assembly = $assembly.Name.FullName
     ForbiddenWorldOperationsFound = 0
     ForbiddenLegacyKeyLiteralsFound = 0
-    LegacyCreatorNameReadReferences = @($references | Where-Object { $_.Member -like '* ZDOVars::s_creatorName' }).Count
+    LegacyCreatorNameReadReferences = $legacyCreatorReads.Count
+    CreatorLookupProtocolVersion = $protocolVersion.Constant
     AllowedCreatorLookupRpcCalls = $creatorLookupRpcCalls.Count
     AllowedCreatorLookupSessionIdCalls = $xrayZdoManCalls.Count
     LightweightXRayRestrictedCallsFound = 0

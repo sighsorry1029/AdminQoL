@@ -18,6 +18,7 @@ $cecilPath = Join-Path $coreDirectory 'Mono.Cecil.dll'
 
 Add-Type -Path @(
     (Join-Path $PSScriptRoot 'tests/KnowledgeRegression.cs'),
+    (Join-Path $PSScriptRoot 'tests/ItemDuplicationRegression.cs'),
     (Join-Path $PSScriptRoot 'tests/StructureRegression.cs')
 ) -CompilerOptions '/nullable:enable'
 $assertions = [StructureRegression]::Run($PluginDll, $managedDirectory, $coreDirectory)
@@ -50,6 +51,24 @@ try {
     Assert-Call 'AdminQoL.IgnoreCarryWeightAutoPickupPatch' 'GetAutoPickupCarryLimit' '*Player::GetMaxCarryWeight()'
     Assert-Call 'AdminQoL.IgnoreCarryWeightAutoPickupPatch' 'GetAutoPickupCarryLimit' '*AdminQoLPlugin::ShouldIgnoreCarryWeight(Player)'
     Assert-Call 'AdminQoL.AdminQoLPlugin' 'ShouldIgnoreCarryWeight' '*::IsAdminOnlyFeatureEnabled(*)'
+    Assert-Call 'AdminQoL.InventoryItemDuplicator' 'HandleShortcut' '*AdminQoLPlugin::HasAdminAccess()'
+    Assert-Call 'AdminQoL.InventoryItemDuplicator' 'PrepareClone' '*ItemDrop/ItemData::Clone()'
+    Assert-Call 'AdminQoL.InventoryItemDuplicator' 'PrepareClone' '*::HasSameItemData(*)'
+    Assert-Call 'AdminQoL.InventoryItemDuplicator' 'DuplicateItem' '*Inventory::CanAddItem(ItemDrop/ItemData,System.Int32)'
+    Assert-Call 'AdminQoL.InventoryItemDuplicator' 'DuplicateItem' '*::ClassifyInsertion(*)'
+    Assert-Call 'AdminQoL.InventoryItemDuplicator' 'DuplicateItem' '*MethodBase::Invoke(System.Object,*)'
+    $duplicationType = $assembly.MainModule.Types | Where-Object FullName -eq 'AdminQoL.InventoryItemDuplicator'
+    $unexpectedDuplicationCalls = @($duplicationType.Methods.Body.Instructions | Where-Object {
+        $_.Operand -is [Mono.Cecil.MethodReference] -and (
+            $_.Operand.FullName -like '* Inventory::AddItem(*' -or
+            $_.Operand.FullName -like '* ItemDrop::DropItem(*' -or
+            $_.Operand.FullName -like '* ZNetView::ClaimOwnership(*' -or
+            $_.Operand.FullName -like '* ZRoutedRpc::InvokeRoutedRPC*' -or
+            $_.Operand.FullName -like '* UnityEngine.Object::Instantiate*')
+    })
+    if ($unexpectedDuplicationCalls.Count) {
+        throw 'Item duplication must use the fixed-slot reflected call; auto-merge/world-spawn/network paths are not allowed.'
+    }
 
     $gameAssembly = [Mono.Cecil.AssemblyDefinition]::ReadAssembly((Join-Path $managedDirectory 'assembly_valheim.dll'))
     try {
@@ -81,7 +100,7 @@ try {
 
     $obsoleteLayout = $assembly.MainModule.Types.Methods | Where-Object Name -eq 'ConfigureVirtualCommandContent'
     if ($obsoleteLayout) { throw 'Virtual command content must not create and then destroy automatic layout components.' }
-    if ($assembly.MainModule.Types | Where-Object Name -in @('StructureRegression', 'KnowledgeRegression')) {
+    if ($assembly.MainModule.Types | Where-Object Name -in @('StructureRegression', 'KnowledgeRegression', 'ItemDuplicationRegression')) {
         throw 'The regression runner must not be compiled into the game plugin.'
     }
 
@@ -111,13 +130,14 @@ try {
             $changes = @(Compare-Object $before $after)
             $allowedAdditions = @(
                 'AdminQoL.IgnoreCarryWeightAutoPickupPatch|HarmonyLib.HarmonyPatch|Player;AutoPickup;[System.Single]',
-                'AdminQoL.IgnoreCarryWeightEncumbrancePatch|HarmonyLib.HarmonyPatch|Player;IsEncumbered;[]'
+                'AdminQoL.IgnoreCarryWeightEncumbrancePatch|HarmonyLib.HarmonyPatch|Player;IsEncumbered;[]',
+                'AdminQoL.InventoryItemDuplicationInputPatch|HarmonyLib.HarmonyPatch|InventoryGui;Update;[]'
             )
             $unexpected = @($changes | Where-Object {
                 $_.SideIndicator -ne '=>' -or $_.InputObject -notin $allowedAdditions
             })
             if ($unexpected.Count -gt 0) { throw "Unexpected Harmony target/order changes:`n$($unexpected | Out-String)" }
-            if ($changes.Count -ne 2) { throw 'Expected only the two carry-weight patches to be added to AdminQoL 1.1.3.' }
+            if ($changes.Count -ne 3) { throw 'Expected only the two carry-weight patches and the item-duplication input patch to be added to AdminQoL 1.1.3.' }
         }
         finally { $baseline.Dispose() }
     }
@@ -127,7 +147,7 @@ try {
         GameManagedDirectory = $managedDirectory
         ManagedRegressionAssertions = $assertions
         ILContractChecks = 'Passed'
-        BaselineHarmonyTargetsAndPriorities = $(if ($BaselineDll) { 'Preserved; two bounded carry-weight patches added' } else { 'Not compared' })
+        BaselineHarmonyTargetsAndPriorities = $(if ($BaselineDll) { 'Preserved; two carry-weight patches and one inventory input patch added' } else { 'Not compared' })
         UnityRuntimeVerification = 'Not performed'
     } | Format-List
 }

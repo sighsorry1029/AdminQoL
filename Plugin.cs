@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Reflection;
@@ -26,14 +25,13 @@ internal static class AdminQoLConfigSections
 public class AdminQoLPlugin : BaseUnityPlugin
 {
     internal const string ModName = "AdminQoL";
-    internal const string ModVersion = "1.1.4";
+    internal const string ModVersion = "1.1.5";
     internal const string Author = "sighsorry";
     internal const string ModGUID = $"{Author}.{ModName}";
 
     private static readonly Harmony Harmony = new(ModGUID);
     internal static readonly ManualLogSource Log = BepInEx.Logging.Logger.CreateLogSource(ModName);
 
-    private static ConfigEntry<bool> _requireServerAdmin = null!;
     private static ConfigEntry<bool> _suppressUnlockNotifications = null!;
     private static ConfigEntry<bool> _logSuppressedUnlocks = null!;
     private static ConfigEntry<bool> _removeSkillLevelUpEffects = null!;
@@ -47,18 +45,8 @@ public class AdminQoLPlugin : BaseUnityPlugin
 
     private static FileSystemWatcher? _configWatcher;
     private static FileSystemWatcher? _itemSetWatcher;
-    private const string AdminProbePrefix = "adminqol_admintest_";
-    private const float AdminProbeRetrySeconds = 5f;
-    private const float AdminProbeTimeoutSeconds = 3f;
-    private static ZNet? _adminProbeZNet;
-    private static long _adminProbePlayerId;
-    private static string _adminProbeToken = "";
-    private static bool _adminProbePending;
-    private static bool? _adminProbeVerified;
-    private static float _adminProbeNextTime;
-    private static float _adminProbeDeadline;
-    private static int _adminOnlyFeatureAccessFrame = -1;
-    private static bool _adminOnlyFeatureAccess;
+    private static readonly ServerAdminProbeState AdminProbe = new();
+    private static int _adminSessionFrame = -1;
 
     public void Awake()
     {
@@ -71,7 +59,6 @@ public class AdminQoLPlugin : BaseUnityPlugin
         Config.SaveOnConfigSet = false;
         try
         {
-            _requireServerAdmin = Config.Bind(AdminQoLConfigSections.General, "Require Server Admin", true, "Require the local player to be host or listed in the server admin list before AdminQoL commands run.");
             _loadYamlItemSets = Config.Bind(AdminQoLConfigSections.General, "Load YAML Item Sets", true, "Load AdminQoL.ItemSets.yml and inject those sets into Valheim's vanilla itemset command.");
             _suppressUnlockNotifications = Config.Bind(AdminQoLConfigSections.GameplayQoL, "Suppress Unlock Notifications", true, "Suppress the top-left unlock popup queue used for new recipes, items, pieces, stations, materials, and trophies.");
             _logSuppressedUnlocks = Config.Bind(AdminQoLConfigSections.GameplayQoL, "Log Suppressed Unlocks", true, "When unlock popups are suppressed, keep the unlock text in the MessageHud log.");
@@ -84,6 +71,7 @@ public class AdminQoLPlugin : BaseUnityPlugin
             _preventDurabilityLossFromUse = Config.Bind(AdminQoLConfigSections.GameplayQoL, "Prevent Durability Loss From Use", true, "Admin-only. Prevent equipped item durability loss caused by attacking, blocking, building, repairing, or passive use drain.");
             ConsolePanelModule.Initialize(gameObject, Config);
             LightweightXRayModule.Initialize(Config);
+            InventoryItemDuplicator.Initialize(Config);
 
             CustomItemSetManager.Initialize(yamlConfigPath);
             LanguageSequenceManager.Initialize(yamlConfigPath);
@@ -110,6 +98,7 @@ public class AdminQoLPlugin : BaseUnityPlugin
         RunCleanup(() => configWatcher?.Dispose(), "dispose the configuration watcher");
         RunCleanup(() => itemSetWatcher?.Dispose(), "dispose the itemset watcher");
         RunCleanup(LightweightXRayModule.Shutdown, "shut down prefab profiling");
+        RunCleanup(InventoryItemDuplicator.Shutdown, "shut down item duplication");
         RunCleanup(ConsolePanelModule.Shutdown, "shut down the console panel");
         RunCleanup(CustomItemSetManager.Shutdown, "restore YAML itemsets");
         RunCleanup(LanguageSequenceManager.Shutdown, "shut down the language sequence");
@@ -121,10 +110,7 @@ public class AdminQoLPlugin : BaseUnityPlugin
 
     private void Update()
     {
-        if (_requireServerAdmin.Value || _ignoreCraftingStationRoofRequirement.Value || _ignoreCarryWeight.Value || _preventDurabilityLossFromDamage.Value || _preventDurabilityLossFromUse.Value || LightweightXRayModule.ShouldPrimeAdminProbe())
-        {
-            PrimeServerAdminProbe();
-        }
+        PrimeServerAdminProbe();
 
         LightweightXRayModule.Update();
     }
@@ -274,49 +260,25 @@ public class AdminQoLPlugin : BaseUnityPlugin
 
     internal static bool HasAdminAccess()
     {
-        return !_requireServerAdmin.Value || HasServerAdminAccess();
+        return HasServerAdminAccess();
     }
 
     private static bool HasServerAdminAccess()
     {
-        if (ZNet.instance == null)
+        float now = Time.realtimeSinceStartup;
+        if (!RefreshServerAdminSession(now))
         {
-            return true;
+            return false;
         }
 
-        if (ZNet.instance.IsServer() || ZNet.instance.LocalPlayerIsAdminOrHost())
-        {
-            MarkServerAdminProbeSuccess(ZNet.instance);
-            return true;
-        }
-
-        UpdateServerAdminProbeState();
-        if (_adminProbeVerified == true && !string.IsNullOrWhiteSpace(_adminProbeToken))
-        {
-            StartServerAdminProbe();
-            return true;
-        }
-
-        StartServerAdminProbe();
-        return false;
-    }
-
-    private static bool HasCachedServerAdminAccessForAdminOnlyFeature()
-    {
-        int frame = Time.frameCount;
-        if (_adminOnlyFeatureAccessFrame == frame)
-        {
-            return _adminOnlyFeatureAccess;
-        }
-
-        _adminOnlyFeatureAccessFrame = frame;
-        _adminOnlyFeatureAccess = HasServerAdminAccess();
-        return _adminOnlyFeatureAccess;
+        StartServerAdminProbe(now);
+        // Cache the session snapshot only, never an allow result: revoke/expiry applies within this frame.
+        return AdminProbe.HasAccess(now);
     }
 
     internal static bool HasServerAdminAccessForClientFeature()
     {
-        return HasCachedServerAdminAccessForAdminOnlyFeature();
+        return HasServerAdminAccess();
     }
 
     private static bool IsLocalPlayer(Humanoid humanoid)
@@ -328,12 +290,12 @@ public class AdminQoLPlugin : BaseUnityPlugin
     {
         return config.Value
                && IsLocalPlayer(humanoid)
-               && HasCachedServerAdminAccessForAdminOnlyFeature();
+               && HasServerAdminAccess();
     }
 
     internal static string GetAdminAccessDeniedMessage()
     {
-        if (_adminProbePending)
+        if (AdminProbe.IsPending)
         {
             return "AdminQoL is verifying server admin access. Try the command again in a moment.";
         }
@@ -359,134 +321,103 @@ public class AdminQoLPlugin : BaseUnityPlugin
         }
     }
 
-    internal static bool HandleServerAdminProbeRemotePrint(string text)
+    internal static bool HandleServerAdminProbeRemotePrint(ZRpc rpc, string text)
     {
-        if (!_adminProbePending)
+        float now = Time.realtimeSinceStartup;
+        if (!RefreshServerAdminSession(now, force: true))
         {
             return false;
         }
 
-        if (string.Equals(text, $"Unbanning user {_adminProbeToken}", StringComparison.Ordinal))
-        {
-            MarkServerAdminProbeSuccess(ZNet.instance);
-            return true;
-        }
-
-        if (string.Equals(text, "You are not admin", StringComparison.Ordinal))
-        {
-            MarkServerAdminProbeFailure();
-            return true;
-        }
-
-        return false;
+        return AdminProbe.HandleReply(rpc, text, now);
     }
 
     private static void PrimeServerAdminProbe()
     {
-        if (ZNet.instance == null || ZNet.instance.IsServer())
-        {
-            ResetServerAdminProbe();
-            return;
-        }
-
-        UpdateServerAdminProbeState();
-        StartServerAdminProbe();
-    }
-
-    private static void UpdateServerAdminProbeState()
-    {
-        ZNet? znet = ZNet.instance;
-        long playerId = GetLocalPlayerId();
-        if (!ReferenceEquals(_adminProbeZNet, znet) || _adminProbePlayerId != playerId)
-        {
-            ResetServerAdminProbe();
-            _adminProbeZNet = znet;
-            _adminProbePlayerId = playerId;
-            _adminProbeToken = playerId > 0 ? AdminProbePrefix + playerId.ToString(CultureInfo.InvariantCulture) : "";
-        }
-
-        if (_adminProbePending && Time.realtimeSinceStartup > _adminProbeDeadline)
-        {
-            MarkServerAdminProbeFailure();
-        }
-    }
-
-    private static void StartServerAdminProbe()
-    {
-        ZNet? znet = ZNet.instance;
-        if (znet == null || znet.IsServer())
-        {
-            return;
-        }
-
-        UpdateServerAdminProbeState();
-        if (_adminProbePending || string.IsNullOrWhiteSpace(_adminProbeToken))
-        {
-            return;
-        }
-
         float now = Time.realtimeSinceStartup;
-        if (now < _adminProbeNextTime)
+        if (RefreshServerAdminSession(now))
         {
-            return;
+            StartServerAdminProbe(now);
         }
+    }
 
+    private static bool RefreshServerAdminSession(float now, bool force = false)
+    {
         try
         {
-            _adminProbePending = true;
-            _adminProbeDeadline = now + AdminProbeTimeoutSeconds;
-            _adminProbeNextTime = now + AdminProbeRetrySeconds;
-            znet.Unban(_adminProbeToken);
+            ZNet? znet = ZNet.instance;
+            Player? player = Player.m_localPlayer;
+            if (znet == null || player == null || ZNet.GetConnectionStatus() != ZNet.ConnectionStatus.Connected)
+            {
+                ResetServerAdminProbe();
+                return false;
+            }
+
+            bool isHost = znet.IsServer() && !znet.IsDedicated();
+            int frame = Time.frameCount;
+            if (!force && _adminSessionFrame == frame && AdminProbe.MatchesLocalContext(znet, player, isHost) &&
+                (isHost || AdminProbe.ServerRpc is ZRpc cachedRpc && cachedRpc.IsConnected()))
+            {
+                AdminProbe.Advance(now);
+                return AdminProbe.HasSession;
+            }
+
+            ZRpc? serverRpc = null;
+            long serverUid = 0L;
+            if (!isHost)
+            {
+                ZNetPeer? peer = znet.GetServerPeer();
+                if (peer == null || !peer.IsReady() || peer.m_rpc == null || !peer.m_rpc.IsConnected())
+                {
+                    ResetServerAdminProbe();
+                    return false;
+                }
+
+                serverRpc = peer.m_rpc;
+                serverUid = peer.m_uid;
+            }
+
+            AdminProbe.UpdateSession(znet, player, player.GetPlayerID(), znet.GetWorldUID(), serverRpc, serverUid, isHost, now);
+            _adminSessionFrame = frame;
+            return AdminProbe.HasSession;
+        }
+        catch
+        {
+            // Joining/shutdown can leave an incomplete world, player, or peer. Unknown permission is denied.
+            ResetServerAdminProbe();
+            return false;
+        }
+    }
+
+    private static void StartServerAdminProbe(float now)
+    {
+        if (!AdminProbe.CanStartRequest(now) || !RefreshServerAdminSession(now, force: true))
+        {
+            return;
+        }
+
+        string? token = AdminProbe.StartRequest(now);
+        if (token == null)
+        {
+            return;
+        }
+        try
+        {
+            // Vanilla exposes no side-effect-free permission RPC. Use a fresh GUID sentinel, never an actual ID:
+            // the server still performs its normal ban-list removal after replying; this is not a pure query.
+            ((ZNet)AdminProbe.Network!).Unban(token);
         }
         catch (Exception ex)
         {
-            MarkServerAdminProbeFailure();
+            AdminProbe.RejectRequest(now);
             Log.LogDebug($"Admin probe failed: {ex.Message}");
         }
     }
 
-    private static void MarkServerAdminProbeSuccess(ZNet? znet)
-    {
-        _adminProbeZNet = znet;
-        _adminProbePlayerId = GetLocalPlayerId();
-        _adminProbeToken = _adminProbePlayerId > 0
-            ? AdminProbePrefix + _adminProbePlayerId.ToString(CultureInfo.InvariantCulture)
-            : "";
-        _adminProbePending = false;
-        _adminProbeVerified = true;
-        _adminProbeNextTime = Time.realtimeSinceStartup + AdminProbeRetrySeconds;
-    }
-
-    private static void MarkServerAdminProbeFailure()
-    {
-        _adminProbePending = false;
-        _adminProbeVerified = false;
-        _adminProbeNextTime = Time.realtimeSinceStartup + AdminProbeRetrySeconds;
-    }
-
     private static void ResetServerAdminProbe()
     {
-        _adminProbeZNet = null;
-        _adminProbePlayerId = 0;
-        _adminProbeToken = "";
-        _adminProbePending = false;
-        _adminProbeVerified = null;
-        _adminProbeNextTime = 0f;
-        _adminProbeDeadline = 0f;
-        _adminOnlyFeatureAccessFrame = -1;
-        _adminOnlyFeatureAccess = false;
-    }
-
-    private static long GetLocalPlayerId()
-    {
-        long playerId = Game.instance?.GetPlayerProfile()?.GetPlayerID() ?? 0L;
-        if (playerId != 0L)
-        {
-            return playerId;
-        }
-
-        Player localPlayer = Player.m_localPlayer;
-        return localPlayer != null ? localPlayer.GetPlayerID() : 0L;
+        AdminProbe.Reset();
+        _adminSessionFrame = -1;
     }
 
     private static void RunCleanup(Action cleanup, string description)
@@ -502,12 +433,156 @@ public class AdminQoLPlugin : BaseUnityPlugin
     }
 }
 
+// Session identity and permission lifetime are kept together; this class has no Unity/native calls.
+internal sealed class ServerAdminProbeState
+{
+    private const float RetrySeconds = 5f;
+    private const float TimeoutSeconds = 3f;
+    private const float GrantSeconds = 10f;
+
+    private object? _network;
+    private object? _localPlayer;
+    private object? _serverRpc;
+    private long _playerId;
+    private long _worldUid;
+    private long _serverUid;
+    private bool _isHost;
+    private string? _pendingToken;
+    private float _pendingDeadline;
+    private float _nextRequestAt;
+    private float _grantExpiresAt;
+
+    internal object? Network => _network;
+    internal object? ServerRpc => _serverRpc;
+    internal bool HasSession => _network != null;
+    internal bool IsPending => _pendingToken != null;
+
+    internal bool MatchesLocalContext(object network, object player, bool isHost)
+    {
+        return HasSession && ReferenceEquals(_network, network) && ReferenceEquals(_localPlayer, player) && _isHost == isHost;
+    }
+
+    internal void UpdateSession(object? network, object? player, long playerId, long worldUid,
+        object? serverRpc, long serverUid, bool isHost, float now)
+    {
+        if (network == null || player == null || playerId == 0L || worldUid == 0L ||
+            (!isHost && (serverRpc == null || serverUid == 0L)))
+        {
+            Reset();
+            return;
+        }
+
+        if (!MatchesLocalContext(network, player, isHost) || _playerId != playerId || _worldUid != worldUid ||
+            !ReferenceEquals(_serverRpc, serverRpc) || _serverUid != serverUid)
+        {
+            Reset();
+            _network = network;
+            _localPlayer = player;
+            _playerId = playerId;
+            _worldUid = worldUid;
+            _serverRpc = serverRpc;
+            _serverUid = serverUid;
+            _isHost = isHost;
+        }
+
+        Advance(now);
+    }
+
+    internal void Advance(float now)
+    {
+        if (IsPending && now >= _pendingDeadline)
+        {
+            RejectRequest(now);
+        }
+        if (now >= _grantExpiresAt)
+        {
+            _grantExpiresAt = 0f;
+        }
+    }
+
+    internal bool HasAccess(float now)
+    {
+        Advance(now);
+        return HasSession && (_isHost || _grantExpiresAt > now);
+    }
+
+    internal bool CanStartRequest(float now)
+    {
+        Advance(now);
+        return HasSession && !_isHost && !IsPending && now >= _nextRequestAt;
+    }
+
+    internal string? StartRequest(float now)
+    {
+        if (!CanStartRequest(now))
+        {
+            return null;
+        }
+
+        _pendingToken = "adminqol_admintest_" + Guid.NewGuid().ToString("N");
+        _pendingDeadline = now + TimeoutSeconds;
+        _nextRequestAt = now + RetrySeconds;
+        return _pendingToken;
+    }
+
+    // True suppresses a correlated success or the current server's denial inside our request window.
+    internal bool HandleReply(object rpc, string text, float now)
+    {
+        Advance(now);
+        if (!HasSession || !IsPending || !ReferenceEquals(_serverRpc, rpc))
+        {
+            return false;
+        }
+
+        if (text == "Unbanning user " + _pendingToken)
+        {
+            _pendingToken = null;
+            _pendingDeadline = 0f;
+            _grantExpiresAt = now + GrantSeconds;
+            _nextRequestAt = now + RetrySeconds;
+            return true;
+        }
+
+        if (text == "You are not admin")
+        {
+            // Vanilla omits the nonce on denial. Revoke conservatively and consume the periodic probe noise.
+            // An identical denial for a concurrent command in this short window is indistinguishable.
+            RejectRequest(now);
+            return true;
+        }
+        return false;
+    }
+
+    internal void RejectRequest(float now)
+    {
+        _pendingToken = null;
+        _pendingDeadline = 0f;
+        _grantExpiresAt = 0f;
+        _nextRequestAt = now + RetrySeconds;
+    }
+
+    internal void Reset()
+    {
+        _network = null;
+        _localPlayer = null;
+        _serverRpc = null;
+        _playerId = 0L;
+        _worldUid = 0L;
+        _serverUid = 0L;
+        _isHost = false;
+        _pendingToken = null;
+        _pendingDeadline = 0f;
+        _nextRequestAt = 0f;
+        _grantExpiresAt = 0f;
+    }
+}
+
 [HarmonyPatch(typeof(ZNet), "RPC_RemotePrint")]
 internal static class ServerAdminProbeRemotePrintPatch
 {
-    private static bool Prefix(string text)
+    private static bool Prefix(ZRpc rpc, string text)
     {
-        return !AdminQoLPlugin.HandleServerAdminProbeRemotePrint(text);
+        return !AdminQoLPlugin.HandleServerAdminProbeRemotePrint(rpc, text);
     }
 }
 

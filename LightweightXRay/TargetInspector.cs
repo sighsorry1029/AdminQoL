@@ -17,7 +17,7 @@ internal static class TargetInspector
 
         AppendValue(builder, "Prefab", $"{prefabName} ({prefabHash.ToString(CultureInfo.InvariantCulture)})");
         AppendValue(builder, "ZDOID", zdo.m_uid.ToString());
-        AppendValue(builder, "Creator", ResolveCreator(zdo, creatorId));
+        AppendValue(builder, "Creator", ResolveCreator(creatorId));
         AppendValue(builder, "Owner", ResolveOwner(ownerId));
         builder.AppendLine("Components:").Append(BuildComponentText(view.gameObject.GetComponents<Component>()));
         return builder.ToString();
@@ -66,7 +66,7 @@ internal static class TargetInspector
         return matches == 1 && !string.IsNullOrWhiteSpace(ownerName) ? ownerName! : "Unknown";
     }
 
-    private static string ResolveCreator(ZDO zdo, long creatorId)
+    private static string ResolveCreator(long creatorId)
     {
         if (creatorId == 0L)
         {
@@ -80,19 +80,15 @@ internal static class TargetInspector
             creatorName = creator.GetPlayerName();
         }
 
-        if (string.IsNullOrWhiteSpace(creatorName))
-        {
-            creatorName = zdo.GetString(ZDOVars.s_creatorName, string.Empty);
-        }
-
         if (string.IsNullOrWhiteSpace(creatorName) &&
             ZoneSaviorCreatorLookup.TryResolve(creatorId, out string resolvedName))
         {
             creatorName = resolvedName;
         }
 
-        string numericId = creatorId.ToString(CultureInfo.InvariantCulture);
-        return string.IsNullOrWhiteSpace(creatorName) ? $"Unknown ({numericId})" : $"{creatorName} ({numericId})";
+        // A platform display name or an unverified legacy ZDO string is not a
+        // character identity. Keep the numeric id internal to the lookup.
+        return string.IsNullOrWhiteSpace(creatorName) ? "Unknown" : creatorName!;
     }
 
     private static string ResolveOwner(long ownerId)

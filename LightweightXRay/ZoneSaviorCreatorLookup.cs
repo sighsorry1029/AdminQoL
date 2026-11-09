@@ -8,7 +8,9 @@ internal static class ZoneSaviorCreatorLookup
 {
     private const string RequestRpcName = "sighsorry.ZoneSavior_CreatorNameLookupRequest";
     private const string ResponseRpcName = "sighsorry.ZoneSavior_CreatorNameLookupResponse";
-    private const int ProtocolVersion = 1;
+    // Version 1 servers could return an account alias belonging to a different
+    // character. Only version 2 guarantees a directly observed character name.
+    private const int ProtocolVersion = 2;
     private const int MinimumResponseBytes = 34;
     private const int MaximumResponseBytes = 512;
     private const int MaximumNameLength = 128;
@@ -17,12 +19,13 @@ internal static class ZoneSaviorCreatorLookup
     private const float RequestTimeoutSeconds = 4f;
     private const float MinimumRequestIntervalSeconds = 1f;
     private const float NegativeCacheSeconds = 60f;
+    private const float NameCacheSeconds = 60f;
     private const float RateLimitBackoffSeconds = 5f;
     private const float ServerErrorBackoffSeconds = 15f;
     private const float TimeoutRetryBackoffSeconds = 5f;
     private const int MaximumTimeoutsBeforeDisable = 2;
 
-    private static readonly Dictionary<long, string> NamesByPlayerId = new();
+    private static readonly Dictionary<long, CachedName> NamesByPlayerId = new();
     private static readonly Queue<long> CachedNameOrder = new();
     private static readonly Dictionary<long, float> NegativeUntilByPlayerId = new();
 
@@ -124,9 +127,9 @@ internal static class ZoneSaviorCreatorLookup
 
         Update();
         float now = Time.realtimeSinceStartup;
-        if (NamesByPlayerId.TryGetValue(playerId, out string? cachedName))
+        if (NamesByPlayerId.TryGetValue(playerId, out CachedName cachedName) && now < cachedName.ExpiresAt)
         {
-            name = cachedName;
+            name = cachedName.Name;
             return true;
         }
 
@@ -278,17 +281,48 @@ internal static class ZoneSaviorCreatorLookup
     {
         if (response == null ||
             _pendingRequest is not { } pending ||
+            Time.realtimeSinceStartup >= pending.Deadline ||
             sender == 0L ||
             sender != _sessionServerUid ||
             !TryGetLookupSession(out ZNet znet, out ZRoutedRpc routedRpc, out long worldUid, out long serverUid) ||
             !ReferenceEquals(_sessionZNet, znet) ||
             !ReferenceEquals(_sessionRoutedRpc, routedRpc) ||
             worldUid != pending.WorldUid ||
-            serverUid != sender ||
-            response.Size() < MinimumResponseBytes ||
-            response.Size() > MaximumResponseBytes)
+            serverUid != sender)
         {
             return;
+        }
+
+        if (!TryReadResponse(response, pending, out ResponseStatus status, out string name))
+        {
+            // Leave the correlated request pending; timeout handling disables an
+            // incompatible or malformed endpoint without retry spam.
+            return;
+        }
+
+        _pendingRequest = null;
+        _consecutiveTimeouts = 0;
+        if (status != ResponseStatus.Success)
+        {
+            HandleFailureStatus(status);
+        }
+        else if (name.Length != 0)
+        {
+            RememberName(pending.PlayerId, name);
+        }
+        else
+        {
+            RememberNegative(pending.PlayerId, Time.realtimeSinceStartup + NegativeCacheSeconds);
+        }
+    }
+
+    private static bool TryReadResponse(ZPackage response, PendingRequest pending, out ResponseStatus status, out string name)
+    {
+        status = ResponseStatus.ServerError;
+        name = string.Empty;
+        if (response.Size() < MinimumResponseBytes || response.Size() > MaximumResponseBytes)
+        {
+            return false;
         }
 
         try
@@ -308,50 +342,42 @@ internal static class ZoneSaviorCreatorLookup
                 rawStatus > (int)ResponseStatus.ServerError ||
                 response.GetPos() != response.Size())
             {
-                return;
+                return false;
             }
 
-            ResponseStatus status = (ResponseStatus)rawStatus;
+            status = (ResponseStatus)rawStatus;
             if (status != ResponseStatus.Success)
             {
                 if (found || rawName.Length != 0)
                 {
-                    return;
+                    return false;
                 }
 
-                _pendingRequest = null;
-                _consecutiveTimeouts = 0;
-                HandleFailureStatus(status);
-                return;
+                return true;
             }
 
             if (found)
             {
                 if (!IsValidName(rawName))
                 {
-                    return;
+                    return false;
                 }
 
-                string normalizedName = rawName.Trim();
-                RememberName(playerId, normalizedName);
+                name = rawName.Trim();
             }
             else
             {
                 if (rawName.Length != 0)
                 {
-                    return;
+                    return false;
                 }
-
-                RememberNegative(playerId, Time.realtimeSinceStartup + NegativeCacheSeconds);
             }
 
-            _pendingRequest = null;
-            _consecutiveTimeouts = 0;
+            return true;
         }
         catch
         {
-            // Leave the correlated request pending; timeout handling disables an
-            // incompatible or malformed endpoint without retry spam.
+            return false;
         }
     }
 
@@ -402,7 +428,7 @@ internal static class ZoneSaviorCreatorLookup
             CachedNameOrder.Enqueue(playerId);
         }
 
-        NamesByPlayerId[playerId] = name;
+        NamesByPlayerId[playerId] = new CachedName(name, Time.realtimeSinceStartup + NameCacheSeconds);
         NegativeUntilByPlayerId.Remove(playerId);
     }
 
@@ -448,6 +474,18 @@ internal static class ZoneSaviorCreatorLookup
 
             return _nextRequestId;
         }
+    }
+
+    private readonly struct CachedName
+    {
+        internal CachedName(string name, float expiresAt)
+        {
+            Name = name;
+            ExpiresAt = expiresAt;
+        }
+
+        internal string Name { get; }
+        internal float ExpiresAt { get; }
     }
 
     private readonly struct PendingRequest

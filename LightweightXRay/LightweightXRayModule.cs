@@ -24,7 +24,6 @@ internal static class LightweightXRayModule
     private static readonly Vector3[] HoverNameCorners = new Vector3[4];
 
     private static ConfigEntry<bool> Enabled = null!;
-    private static ConfigEntry<bool> RequireAdmin = null!;
     private static ConfigEntry<XRayDisplayMode> DisplayMode = null!;
     private static ConfigEntry<KeyboardShortcut> DisplayKey = null!;
     private static ConfigEntry<KeyboardShortcut> CopyKey = null!;
@@ -46,9 +45,7 @@ internal static class LightweightXRayModule
     internal static void Initialize(ConfigFile config)
     {
         Enabled = config.Bind(AdminQoLConfigSections.PrefabProfiling, "Enabled", true,
-            OrderedDescription("Enable the local read-only hover inspector.", 700));
-        RequireAdmin = config.Bind(AdminQoLConfigSections.PrefabProfiling, "Require Admin", true,
-            OrderedDescription("Only show inspection data when AdminQoL verifies host or server-admin access.", 600));
+            OrderedDescription("Enable the local read-only hover inspector. Requires verified host or server-admin access.", 700));
         DisplayMode = config.Bind(AdminQoLConfigSections.PrefabProfiling, "Display Mode", XRayDisplayMode.Toggle,
             OrderedDescription("Toggle keeps the inspector enabled after pressing the display key. Hold shows it only while the key is held.", 500));
         DisplayKey = config.Bind(AdminQoLConfigSections.PrefabProfiling, "Display Key", new KeyboardShortcut(KeyCode.G),
@@ -67,11 +64,6 @@ internal static class LightweightXRayModule
         OverlayContent.text = string.Empty;
         _boxStyle = null;
         _labelStyle = null;
-    }
-
-    internal static bool ShouldPrimeAdminProbe()
-    {
-        return _initialized && Enabled.Value && RequireAdmin.Value && !Application.isBatchMode;
     }
 
     internal static void Update()
@@ -97,15 +89,17 @@ internal static class LightweightXRayModule
             _sessionPlayer = player;
         }
 
-        ZoneSaviorCreatorLookup.Update();
-
-        if (IsInputBlocked() || !IsDisplayRequested())
+        if (!AdminQoLPlugin.HasServerAdminAccessForClientFeature())
         {
-            ClearCurrentTarget();
+            // Also discard pending requests and previously approved name data
+            // when access is revoked, including while the overlay is hidden.
+            ResetSession();
             return;
         }
 
-        if (RequireAdmin.Value && !AdminQoLPlugin.HasServerAdminAccessForClientFeature())
+        ZoneSaviorCreatorLookup.Update();
+
+        if (IsInputBlocked() || !IsDisplayRequested())
         {
             ClearCurrentTarget();
             return;

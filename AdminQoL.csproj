@@ -127,6 +127,7 @@
         <Compile Include="ItemSets\CustomItemSetYamlModels.cs"/>
         <Compile Include="ItemSets\ItemSetModels.cs"/>
         <Compile Include="LanguageSequenceManager.cs"/>
+        <Compile Include="InventoryItemDuplicator.cs"/>
         <Compile Include="LightweightXRay\LightweightXRayModule.cs"/>
         <Compile Include="LightweightXRay\TargetInspector.cs"/>
         <Compile Include="LightweightXRay\ZoneSaviorCreatorLookup.cs"/>
@@ -161,6 +162,7 @@
         <Content Include="VerifyStructureRegression.ps1"/>
         <Content Include="tests\KnowledgeRegression.cs"/>
         <Content Include="tests\StructureRegression.cs"/>
+        <Content Include="tests\ItemDuplicationRegression.cs"/>
     </ItemGroup>
     <ItemGroup>
         <None Include="App.config"/>

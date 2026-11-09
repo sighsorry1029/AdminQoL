@@ -54,7 +54,10 @@ public static class StructureRegression
                 typeof(Func<ISet<string>, IEnumerable<string?>, bool, int>), setKnownNames));
             _assertions += 14;
             ValidateHarmonyTargets(plugin);
+            ValidateServerAdminProbe(plugin);
             ValidateCarryWeightTranspiler(plugin);
+            ValidateCreatorLookupProtocol(plugin);
+            _assertions += ItemDuplicationRegression.Run(plugin);
 
             Type manager = plugin.GetType("AdminQoL.CustomItemSetManager", true)!;
             Type setsType = Assembly.Load("assembly_valheim").GetType("ItemSets", true)!;
@@ -194,6 +197,74 @@ public static class StructureRegression
         _assertions++;
     }
 
+    private static void ValidateCreatorLookupProtocol(Assembly plugin)
+    {
+        Type lookup = plugin.GetType("AdminQoL.LightweightXRay.ZoneSaviorCreatorLookup", true)!;
+        Type pendingType = lookup.GetNestedType("PendingRequest", BindingFlags.NonPublic)!;
+        object pending = Activator.CreateInstance(pendingType, Methods, null, new object[] { 101L, 202L, 303L, 4f }, null)!;
+        MethodInfo read = lookup.GetMethod("TryReadResponse", Methods)!;
+        Type packageType = read.GetParameters()[0].ParameterType;
+        Assert((int)lookup.GetField("ProtocolVersion", Methods)!.GetRawConstantValue()! == 2,
+            "creator protocol requires directly observed character names");
+
+        byte[] Packet(int version = 2, long request = 101, long world = 202, int status = 0,
+            long player = 303, bool found = true, string name = "바이킹철수", bool trailing = false)
+        {
+            using MemoryStream stream = new();
+            using BinaryWriter writer = new(stream);
+            writer.Write(version);
+            writer.Write(request);
+            writer.Write(world);
+            writer.Write(status);
+            writer.Write(player);
+            writer.Write(found);
+            writer.Write(name);
+            if (trailing) writer.Write((byte)1);
+            return stream.ToArray();
+        }
+
+        bool Read(byte[] data, out int status, out string name)
+        {
+            object package = Activator.CreateInstance(packageType, new object[] { data })!;
+            object?[] args = { package, pending, null, null };
+            bool accepted = (bool)read.Invoke(null, args)!;
+            status = Convert.ToInt32(args[2]);
+            name = (string)args[3]!;
+            return accepted;
+        }
+
+        Assert(Read(Packet(), out int status, out string name) && status == 0 && name == "바이킹철수",
+            "correlated protocol 2 response returns the character name without an id suffix");
+        Assert(Read(Packet(name: " 바이킹철수 "), out _, out name) && name == "바이킹철수", "character name whitespace normalized");
+        Assert(Read(Packet(found: false, name: ""), out _, out name) && name == "", "missing character mapping stays unknown");
+        Assert(!Read(Packet(version: 1), out _, out _), "legacy account-alias responses are rejected");
+        Assert(!Read(Packet(version: 3), out _, out _), "unknown future response protocol is rejected");
+        Assert(!Read(Packet(request: 102), out _, out _), "another request response is rejected");
+        Assert(!Read(Packet(world: 203), out _, out _), "another world response is rejected");
+        Assert(!Read(Packet(player: 304), out _, out _), "another character response is rejected");
+        Assert(!Read(Packet(status: -1), out _, out _), "negative status is rejected");
+        Assert(!Read(Packet(status: 7), out _, out _), "unknown status is rejected");
+        Assert(!Read(Packet(trailing: true), out _, out _), "trailing response data is rejected");
+        Assert(!Read(new byte[33], out _, out _), "undersized response is rejected");
+        Assert(!Read(new byte[513], out _, out _), "oversized response is rejected");
+        byte[] truncated = Packet();
+        Array.Resize(ref truncated, truncated.Length - 1);
+        Assert(!Read(truncated, out _, out _), "truncated string fails without escaping the parser");
+        foreach (string invalid in new[] { "", "   ", "바이킹\n철수", "바이킹\0철수", new string('x', 129) })
+        {
+            Assert(!Read(Packet(name: invalid), out _, out _), "invalid character name is rejected");
+        }
+        Assert(Read(Packet(name: new string('x', 128)), out _, out _), "maximum valid name length accepted");
+        Assert(!Read(Packet(found: false), out _, out _), "not-found response cannot carry a name");
+        for (int failure = 1; failure <= 6; failure++)
+        {
+            Assert(Read(Packet(status: failure, found: false, name: ""), out status, out _) && status == failure,
+                "correlated failure status accepted without identity data: " + failure);
+            Assert(!Read(Packet(status: failure), out _, out _), "failure response cannot carry a found identity");
+            Assert(!Read(Packet(status: failure, found: false), out _, out _), "failure response cannot carry hidden name data");
+        }
+    }
+
     private static void ValidateCarryWeightTranspiler(Assembly plugin)
     {
         Type patch = plugin.GetType("AdminQoL.IgnoreCarryWeightAutoPickupPatch", true)!;
@@ -252,6 +323,141 @@ public static class StructureRegression
         Assert(ambiguous.Length == 2 && Equals(operand.GetValue(first), original) && Equals(operand.GetValue(second), original)
             && Equals(opcode.GetValue(first), OpCodes.Call) && Equals(opcode.GetValue(second), OpCodes.Callvirt),
             "ambiguous carry calls are not partially rewritten");
+    }
+
+    private static void ValidateServerAdminProbe(Assembly plugin)
+    {
+        Type type = plugin.GetType("AdminQoL.ServerAdminProbeState", true)!;
+        object state = Activator.CreateInstance(type, true)!;
+        object network = new object();
+        object player = new object();
+        object rpc = new object();
+        object? Call(string name, params object?[] args) => type.GetMethod(name, Methods)!.Invoke(state, args);
+        bool Access(float now) => (bool)Call("HasAccess", now)!;
+        bool Pending() => (bool)type.GetProperty("IsPending", Methods)!.GetValue(state)!;
+        bool Session() => (bool)type.GetProperty("HasSession", Methods)!.GetValue(state)!;
+        string? Start(float now) => (string?)Call("StartRequest", now);
+        bool Reply(object source, string text, float now) => (bool)Call("HandleReply", source, text, now)!;
+        void Fresh()
+        {
+            Call("Reset");
+            Call("UpdateSession", network, player, 101L, 202L, rpc, 303L, false, 0f);
+        }
+        string Grant(float sent = 0f, float received = 0.1f)
+        {
+            string token = Start(sent)!;
+            Assert(token != null, "admin request starts when due");
+            Assert(Reply(rpc, "Unbanning user " + token, received), "correlated admin success is consumed");
+            Assert(Access(received), "correlated success grants access");
+            return token!;
+        }
+
+        Assert(!Session() && !Access(0f) && Start(0f) == null, "unknown/disconnected admin state fails closed");
+        Fresh();
+        Assert(Session() && !Access(0f), "connected client needs a verified grant");
+        string first = Start(0f)!;
+        const string prefix = "adminqol_admintest_";
+        Assert(first.StartsWith(prefix, StringComparison.Ordinal) &&
+            Guid.TryParseExact(first.Substring(prefix.Length), "N", out _), "probe uses a fresh GUID non-account sentinel");
+        Assert(Start(0.5f) == null && Pending(), "only one admin probe is outstanding");
+        Assert(!Reply(new object(), "Unbanning user " + first, 1f) && Pending() && !Access(1f),
+            "success from a non-server RPC cannot grant or consume the request");
+        Assert(!Reply(rpc, "Unbanning user unrelated", 1f) && Pending(), "a different nonce is not a successful probe");
+        Assert(!Reply(rpc, "Unbanning user " + first + " suffix", 1f) && Pending(), "probe success must match the complete reply");
+        Assert(!Reply(new object(), "You are not admin", 1f) && Pending(), "denial from a non-server RPC is ignored");
+        Assert(Reply(rpc, "Unbanning user " + first, 1f) && !Pending() && Access(1f), "only the current server and nonce grant access");
+        Assert(!Reply(rpc, "Unbanning user " + first, 2f), "replayed success without a pending request is ignored");
+        Assert(!(bool)Call("CanStartRequest", 5.99f)!, "verified access refresh is throttled for five seconds");
+        string second = Start(6f)!;
+        Assert(second != null && second != first && Access(6f), "refresh gets a new nonce and preserves the bounded existing grant");
+        Assert(!Reply(rpc, "Unbanning user " + first, 6.1f) && Pending(), "old success cannot satisfy a refresh");
+        Call("UpdateSession", network, player, 101L, 202L, rpc, 303L, false, 6.1f);
+        Assert(Pending() && Access(6.1f), "unchanged session refresh preserves the current pending request and grant");
+        Assert(Reply(rpc, "Unbanning user " + second, 6.2f) && Access(12f), "valid refresh extends the grant");
+
+        Fresh();
+        string expires = Grant(0f, 1f);
+        Assert(!Reply(rpc, "Unbanning user " + expires, 2f), "success replay is not consumed");
+        Assert(Access(10.99f) && !Access(11f), "grant expires at ten seconds even without Update or a refresh");
+
+        Fresh();
+        string late = Start(0f)!;
+        Assert(!Reply(rpc, "Unbanning user " + late, 3f) && !Access(3f) && !Pending(), "reply at the deadline is late and cannot grant access");
+        Assert(!Reply(rpc, "You are not admin", 3f), "late generic denial remains visible after the request window");
+        Assert(Start(7.99f) == null && Start(8f) != null, "timeout revokes and applies a bounded retry delay");
+
+        Fresh();
+        Start(0f);
+        Assert(!Reply(rpc, "You are not admin", 3f) && !Pending() && !Access(3f),
+            "generic denial received at the deadline is not consumed and cannot keep a request alive");
+
+        Fresh();
+        Grant();
+        string refresh = Start(5.1f)!;
+        Assert(refresh != null && Access(8f), "grant remains usable while a timely refresh is pending");
+        Assert(!Access(8.2f) && !Pending(), "refresh timeout immediately revokes an otherwise unexpired grant");
+        Assert(!Reply(rpc, "Unbanning user " + refresh, 8.3f) && !Access(8.3f), "late refresh cannot restore revoked access");
+
+        Fresh();
+        Grant();
+        Assert(!Reply(rpc, "You are not admin", 1f) && Access(1f), "unrelated denial outside a probe is not consumed");
+        string denied = Start(5.1f)!;
+        Assert(Access(5.2f), "same-frame grant is initially valid");
+        Assert(Reply(rpc, "You are not admin", 5.2f), "current server denial is consumed only during the active probe window");
+        Assert(!Access(5.2f) && !Pending(), "denial invalidates access immediately, including the same frame/time");
+        Assert(!Reply(rpc, "Unbanning user " + denied, 5.3f), "success arriving after a denial cannot grant access");
+
+        Fresh();
+        Grant();
+        Start(5.1f);
+        Call("RejectRequest", 5.2f);
+        Assert(!Access(5.2f) && !Pending(), "send failure revokes both cached grant and pending request");
+
+        for (int dimension = 0; dimension < 6; dimension++)
+        {
+            Fresh();
+            Grant();
+            string oldRequest = Start(5.1f)!;
+            object?[] changed = { network, player, 101L, 202L, rpc, 303L, false, 5.2f };
+            changed[dimension] = dimension == 0 || dimension == 1 || dimension == 4 ? new object() : (object)999L;
+            Call("UpdateSession", changed);
+            Assert(Session() && !Access(5.2f) && !Pending(), "session identity change revokes grant/pending: " + dimension);
+            Assert(!Reply(rpc, "Unbanning user " + oldRequest, 5.2f), "previous session response is ignored: " + dimension);
+            Assert(Start(5.2f) != null, "new session can immediately verify independently: " + dimension);
+        }
+
+        object?[][] invalidSessions =
+        {
+            new object?[] { null, player, 101L, 202L, rpc, 303L, false, 1f },
+            new object?[] { network, null, 101L, 202L, rpc, 303L, false, 1f },
+            new object?[] { network, player, 0L, 202L, rpc, 303L, false, 1f },
+            new object?[] { network, player, 101L, 0L, rpc, 303L, false, 1f },
+            new object?[] { network, player, 101L, 202L, null, 303L, false, 1f },
+            new object?[] { network, player, 101L, 202L, rpc, 0L, false, 1f }
+        };
+        foreach (object?[] invalid in invalidSessions)
+        {
+            Fresh();
+            Grant();
+            Call("UpdateSession", invalid);
+            Assert(!Session() && !Access(1f) && !Pending() && Start(1f) == null, "incomplete session revokes and fails closed");
+        }
+
+        Fresh();
+        string disconnected = Grant();
+        Call("Reset");
+        Assert(!Session() && !Access(1f) && !Pending(), "disconnect/shutdown reset clears all authorization");
+        Call("UpdateSession", network, player, 101L, 202L, rpc, 303L, false, 1f);
+        string reconnected = Start(1f)!;
+        Assert(reconnected != disconnected && !Reply(rpc, "Unbanning user " + disconnected, 1.1f) && !Access(1.1f),
+            "reconnecting with reused object identities still requires a fresh nonce and grant");
+
+        Call("UpdateSession", network, player, 101L, 202L, null, 0L, true, 2f);
+        Assert(Access(2f) && !Pending() && Start(2f) == null, "live local host is allowed without sending an admin RPC");
+        Call("UpdateSession", network, player, 101L, 202L, rpc, 303L, false, 2f);
+        Assert(!Access(2f) && Start(2f) != null, "host authorization never leaks into a remote-client session");
+        Call("Reset");
+        Assert(!Access(2f), "host/client lifecycle reset is immediately fail closed");
     }
 
     private static void ValidateHarmonyTargets(Assembly plugin)
