@@ -27,6 +27,8 @@ internal static class InventoryItemDuplicator
     private static readonly MethodInfo? AddToSlot = typeof(Inventory).GetMethod(
         "AddItem", BindingFlags.Instance | BindingFlags.NonPublic, null,
         new[] { typeof(ItemDrop.ItemData), typeof(int), typeof(int), typeof(int), typeof(bool) }, null);
+    private static readonly FieldInfo? CraftTimer = typeof(InventoryGui).GetField("m_craftTimer",
+        BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public);
 
     private static ConfigEntry<bool> _enabled = null!;
     private static ConfigEntry<KeyboardShortcut> _shortcut = null!;
@@ -88,13 +90,25 @@ internal static class InventoryItemDuplicator
             {
                 return;
             }
-            if (!AdminQoLPlugin.HasAdminAccess())
+            Vector2i position = source.m_gridPos;
+            int stack = source.m_stack;
+            if (!AdminQoLPlugin.RequestAdminAction(allowed =>
             {
-                player.Message(MessageHud.MessageType.Center, AdminQoLPlugin.GetAdminAccessDeniedMessage());
-                return;
-            }
-
-            player.Message(MessageHud.MessageType.Center, DuplicateItem(inventory, source, amount));
+                if (!_initialized || !_enabled.Value || player == null || !ReferenceEquals(player, Player.m_localPlayer) ||
+                    gui == null || !ReferenceEquals(gui, InventoryGui.instance) || !InventoryGui.IsVisible() ||
+                    player.IsDead() || player.InCutscene() || player.IsTeleporting() ||
+                    !ReferenceEquals(player.GetInventory(), inventory) || !inventory.ContainsItem(source) ||
+                    source.m_stack != stack || source.m_gridPos != position ||
+                    CraftTimer?.GetValue(gui) is not float timer || IsInputBlocked(gui, timer)) return;
+                if (!allowed)
+                {
+                    player.Message(MessageHud.MessageType.Center, AdminQoLPlugin.GetAdminAccessDeniedMessage());
+                    return;
+                }
+                _inProgress = true;
+                try { player.Message(MessageHud.MessageType.Center, DuplicateItem(inventory, source, amount)); }
+                finally { _inProgress = false; }
+            })) player.Message(MessageHud.MessageType.Center, AdminQoLPlugin.GetAdminAccessDeniedMessage());
         }
         catch (Exception ex)
         {

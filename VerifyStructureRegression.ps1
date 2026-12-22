@@ -51,7 +51,16 @@ try {
     Assert-Call 'AdminQoL.IgnoreCarryWeightAutoPickupPatch' 'GetAutoPickupCarryLimit' '*Player::GetMaxCarryWeight()'
     Assert-Call 'AdminQoL.IgnoreCarryWeightAutoPickupPatch' 'GetAutoPickupCarryLimit' '*AdminQoLPlugin::ShouldIgnoreCarryWeight(Player)'
     Assert-Call 'AdminQoL.AdminQoLPlugin' 'ShouldIgnoreCarryWeight' '*::IsAdminOnlyFeatureEnabled(*)'
-    Assert-Call 'AdminQoL.InventoryItemDuplicator' 'HandleShortcut' '*AdminQoLPlugin::HasAdminAccess()'
+    Assert-Call 'AdminQoL.InventoryItemDuplicator' 'HandleShortcut' '*AdminQoLPlugin::RequestAdminAction(*)'
+    Assert-Call 'AdminQoL.InventoryItemDuplicator' 'DuplicateItem' '*AdminQoLPlugin::HasAdminAccess()'
+    Assert-Call 'AdminQoL.AdminQoLPlugin' 'RequireAdmin' '*AdminQoLPlugin::RequestAdminAction(*)'
+    Assert-Call 'AdminQoL.AdminQoLPlugin' 'SendAdminProbe' '*AdminPermissionRpc::Query(*)'
+    Assert-Call 'AdminQoL.AdminQoLPlugin' 'HasServerAdminAccess' '*LocalAdminAccess::IsLocalAdminOrHost()'
+    $authority = $assembly.MainModule.Types | Where-Object FullName -eq 'ValheimAdminAccess.ServerAdminAccess'
+    $authorization = $authority.Methods | Where-Object { $_.Name -eq 'TryAuthorize' -and $_.Parameters.Count -eq 4 }
+    if (!($authorization.Body.Instructions | Where-Object {
+        $_.Operand -is [Mono.Cecil.MethodReference] -and $_.Operand.FullName -like '*ZNet::IsAdmin(*)'
+    })) { throw 'Missing live server admin check.' }
     Assert-Call 'AdminQoL.InventoryItemDuplicator' 'PrepareClone' '*ItemDrop/ItemData::Clone()'
     Assert-Call 'AdminQoL.InventoryItemDuplicator' 'PrepareClone' '*::HasSameItemData(*)'
     Assert-Call 'AdminQoL.InventoryItemDuplicator' 'DuplicateItem' '*Inventory::CanAddItem(ItemDrop/ItemData,System.Int32)'

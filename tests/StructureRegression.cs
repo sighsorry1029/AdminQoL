@@ -336,7 +336,7 @@ public static class StructureRegression
         bool Access(float now) => (bool)Call("HasAccess", now)!;
         bool Pending() => (bool)type.GetProperty("IsPending", Methods)!.GetValue(state)!;
         bool Session() => (bool)type.GetProperty("HasSession", Methods)!.GetValue(state)!;
-        string? Start(float now) => (string?)Call("StartRequest", now);
+        string? Start(float now) => (string?)Call("StartCheck", now, false, null);
         bool Reply(object source, string text, float now) => (bool)Call("HandleReply", source, text, now)!;
         void Fresh()
         {
@@ -403,7 +403,7 @@ public static class StructureRegression
         Assert(!Reply(rpc, "You are not admin", 1f) && Access(1f), "unrelated denial outside a probe is not consumed");
         string denied = Start(5.1f)!;
         Assert(Access(5.2f), "same-frame grant is initially valid");
-        Assert(Reply(rpc, "You are not admin", 5.2f), "current server denial is consumed only during the active probe window");
+        Assert(!Reply(rpc, "You are not admin", 5.2f), "uncorrelated denial remains visible to concurrent commands");
         Assert(!Access(5.2f) && !Pending(), "denial invalidates access immediately, including the same frame/time");
         Assert(!Reply(rpc, "Unbanning user " + denied, 5.3f), "success arriving after a denial cannot grant access");
 
@@ -458,6 +458,46 @@ public static class StructureRegression
         Assert(!Access(2f) && Start(2f) != null, "host authorization never leaks into a remote-client session");
         Call("Reset");
         Assert(!Access(2f), "host/client lifecycle reset is immediately fail closed");
+
+        int approved = 0, deniedActions = 0;
+        Action<bool> complete = ok => { if (ok) approved++; else deniedActions++; };
+        Fresh();
+        Grant();
+        string request = (string)Call("StartCheck", 1f, true, complete)!;
+        Assert(request != null && Call("StartCheck", 1.1f, true, complete) == null,
+            "a user action requires fresh confirmation and cannot queue a second action");
+        Call("HandleDirectReply", new object(), request, true, 1.2f);
+        Call("HandleDirectReply", rpc, request + "_stale", true, 1.2f);
+        Assert(!Reply(rpc, "Unbanning user " + request, 1.2f), "vanilla reply cannot complete the direct channel");
+        Call("DispatchAction", 1.3f);
+        Assert(Pending() && approved == 0 && deniedActions == 0, "earlier cached grant cannot approve an action");
+        Call("HandleDirectReply", rpc, request, false, 1.4f);
+        Call("DispatchAction", 1.4f);
+        Call("HandleDirectReply", rpc, request, true, 1.5f);
+        Call("DispatchAction", 1.5f);
+        Assert(!Access(1.5f) && approved == 0 && deniedActions == 1, "explicit denial revokes grant and cannot be replayed");
+        Fresh();
+        string passive = Start(0f)!;
+        request = (string)Call("StartCheck", 0.1f, false, complete)!;
+        Assert(!Reply(rpc, "Unbanning user " + passive, 0.2f) && Pending(),
+            "in-flight passive check cannot authorize a later command");
+        Call("HandleDirectReply", rpc, request, true, 0.3f);
+        Assert(Pending() && Reply(rpc, "Unbanning user " + request, 0.4f), "vanilla-only request matches only its own response");
+        Call("DispatchAction", 0.5f);
+        Call("DispatchAction", 0.6f);
+        Assert(approved == 1 && deniedActions == 1, "completed vanilla action dispatched once");
+        request = (string)Call("StartCheck", 1f, true, complete)!;
+        Call("HandleDirectReply", rpc, request, true, 1.1f);
+        Call("DispatchAction", 1.2f);
+        Assert(approved == 2 && deniedActions == 1, "matching direct grant dispatches once");
+        Call("StartCheck", 2f, true, complete);
+        Call("DispatchAction", 5f);
+        Assert(approved == 2 && deniedActions == 2 && !Access(5f), "timeout denies pending action and revokes grant");
+        request = (string)Call("StartCheck", 6f, true, complete)!;
+        Call("HandleDirectReply", rpc, request, true, 6.1f);
+        Call("UpdateSession", network, new object(), 999L, 202L, rpc, 303L, false, 6.2f);
+        Call("DispatchAction", 6.3f);
+        Assert(approved == 2 && deniedActions == 2 && !Access(6.3f), "character switch drops approved but undispatched action");
     }
 
     private static void ValidateHarmonyTargets(Assembly plugin)

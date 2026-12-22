@@ -89,23 +89,22 @@ internal static class LightweightXRayModule
             _sessionPlayer = player;
         }
 
+        GameObject? target = IsInputBlocked() || !IsDisplayRequested() ? null : player.GetHoverObject();
+        if (target == null)
+        {
+            // Keep the creator lookup's retry limits, without renewing unused grants.
+            if (AdminQoLPlugin.HasCurrentGrant) ClearCurrentTarget();
+            else ResetSession();
+            return;
+        }
+
         if (!AdminQoLPlugin.HasServerAdminAccessForClientFeature())
         {
-            // Also discard pending requests and previously approved name data
-            // when access is revoked, including while the overlay is hidden.
             ResetSession();
             return;
         }
 
         ZoneSaviorCreatorLookup.Update();
-
-        if (IsInputBlocked() || !IsDisplayRequested())
-        {
-            ClearCurrentTarget();
-            return;
-        }
-
-        GameObject? target = player.GetHoverObject();
         ZNetView? view = ResolveView(target);
         if (view == null || !view.IsValid())
         {

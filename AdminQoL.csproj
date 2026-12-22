@@ -64,6 +64,10 @@
         <Reference Include="0Harmony">
             <HintPath>$(BepInExPath)\core\0Harmony.dll</HintPath>
         </Reference>
+        <Reference Include="Splatform">
+            <HintPath>$(CorlibPath)\Splatform.dll</HintPath>
+            <Private>false</Private>
+        </Reference>
         <Reference Include="assembly_guiutils">
             <HintPath>$(CorlibPath)\assembly_guiutils.dll</HintPath>
         </Reference>
@@ -145,6 +149,10 @@
         <Compile Include="ConsolePanel\ConsolePanelController.View.cs"/>
         <Compile Include="ConsolePanel\ConsolePanelFavoriteStore.cs"/>
         <Compile Include="ConsolePanel\ManualInputForwarders.cs"/>
+        <Compile Include="AdminAccess\AdminIdentity.cs"/>
+        <Compile Include="AdminAccess\AdminPermissionRpc.cs"/>
+        <Compile Include="AdminAccess\LocalAdminAccess.cs"/>
+        <Compile Include="AdminAccess\ServerAdminAccess.cs"/>
         <Compile Include="Plugin.cs"/>
         <Compile Include="Properties\AssemblyInfo.cs"/>
     </ItemGroup>
